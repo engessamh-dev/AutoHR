@@ -18,6 +18,12 @@ $BackupRoot = Join-Path $Root "Backup-Folder"
 $Cdp        = Join-Path $PSScriptRoot "cdp.mjs"
 $failures   = @()
 
+# Tauri passes its own browser arguments, so the WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS variable
+# alone is ignored. The per-executable WebView2 policy is honoured; set it for this runner only.
+$policy = "HKCU:\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments"
+New-Item -Path $policy -Force | Out-Null
+New-ItemProperty -Path $policy -Name "CNSArch.exe" -Value "--remote-debugging-port=$Port" -PropertyType String -Force | Out-Null
+
 function Step($text) { Write-Host "`n=== $text ===" -ForegroundColor Cyan }
 function Check($ok, $text) {
   if ($ok) { Write-Host "PASS  $text" -ForegroundColor Green }
