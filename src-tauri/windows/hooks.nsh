@@ -16,6 +16,13 @@
 ;  * Nothing runs on an update (/UPDATE) or when the box is not ticked.
 
 !macro NSIS_HOOK_POSTUNINSTALL
+  ; The Tauri CLI in use (2.12) sets the checkbox state only from the dialog. Accept
+  ; /DELETEAPPDATA on the command line too, for silent uninstalls (support, and the CI test).
+  ClearErrors
+  ${GetOptions} $CMDLINE "/DELETEAPPDATA" $0
+  ${IfNot} ${Errors}
+    StrCpy $DeleteAppDataCheckboxState 1
+  ${EndIf}
   ${If} $DeleteAppDataCheckboxState = 1
   ${AndIf} $UpdateMode <> 1
     SetShellVarContext current
