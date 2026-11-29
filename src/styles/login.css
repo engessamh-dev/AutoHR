@@ -119,7 +119,7 @@
   margin-top:calc(16 * var(--s));padding-top:calc(12 * var(--s));border-top:1px solid rgba(255,255,255,.1);
   font-size:calc(12 * var(--s));color:#8aa0c6;
 }
-.login-unit-pill{display:flex;align-items:center;gap:calc(6 * var(--s));color:#dfe8fa;min-width:0}
+.login-unit-pill{display:flex;align-items:center;gap:calc(6 * var(--s));color:#dfe8fa;flex:0 0 auto}
 .login-unit-name{
   max-width:calc(160 * var(--s));height:calc(22 * var(--s));overflow:hidden;
   display:flex;align-items:center;line-height:1.1;
@@ -128,7 +128,10 @@
 /* A name too long for one line at a readable size: two smaller lines. */
 .login-unit-name.is-two-lines{white-space:normal;font-size:calc(10 * var(--s));line-height:1.05;height:calc(24 * var(--s))}
 .login-unit-name.is-hint{color:#9fb6cf;font-weight:600;cursor:help}
-.login-credit{white-space:nowrap}
+/* Version and developer may shrink and wrap between their two parts (never inside a
+   word), so the whole line always shows whatever the font and window size. */
+.login-credit{flex:1 1 auto;min-width:0;text-align:left;line-height:1.5}
+.login-credit-part{white-space:nowrap;display:inline-block}
 
 /* Recent-usernames list under the username field (replaces the WebView's "Saved info" box). */
 .login-suggestions{

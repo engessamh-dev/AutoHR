@@ -138,3 +138,25 @@ test("a long unit name fits inside the drawn pill", async ({ page }) => {
   await expect(unit).toHaveText("شعبة الموارد البشرية والأرشفة الإلكترونية");
   await expect.poll(() => unit.evaluate(el => el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1)).toBe(true);
 });
+
+test("the version and developer line is shown in full inside the card", async ({ page }) => {
+  await page.setViewportSize({ width: 1917, height: 989 });
+  await start(page, ready);
+  // A wider font than the test machine's, like Segoe UI on Windows.
+  await page.addStyleTag({ content: ".login-footer{font-size:calc(16 * var(--s))}" });
+  const credit = page.locator(".login-credit");
+  await expect(credit).toContainText("تطوير المهندس عصام حسن");
+  const fits = await page.evaluate(() => {
+    const card = document.querySelector(".login-card").getBoundingClientRect();
+    // the drawn text of each part stays inside its own box (nothing clipped or spilling) and inside the card
+    return [".login-credit", "#login-unit-name"].every(selector => {
+      const el = document.querySelector(selector);
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const text = range.getBoundingClientRect();
+      const box = el.getBoundingClientRect();
+      return text.width <= box.width + 1 && text.left >= card.left && text.right <= card.right;
+    });
+  });
+  expect(fits).toBe(true);
+});
