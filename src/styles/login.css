@@ -1,148 +1,148 @@
-/* ── Login screen: air-traffic flight progress strip ─────────────────────────
-   The form is drawn as an ATC flight strip in its holder, on an en-route
-   navigation chart (login-atc-chart.svg). Everything is real HTML/CSS and is
-   sized from --s, so the design keeps its proportions on any window size and
-   Windows scaling: 1 unit = 1px of the 1366×768 design. */
+/* ── Login screen: night control tower ───────────────────────────────────────
+   Full-screen dark navy with a faint grid; the terminal photo (tinted navy)
+   fills the left part, cut by a gold diagonal; a glass card holds the form.
+   Everything is HTML/CSS sized from --s (1 unit = 1px of the 1366×768 design),
+   so it fills any window size and keeps its proportions. */
 .login-screen{
   --s:min(calc(100vw / 1366),calc(100vh / 768));
-  --navy:#19376d;--navy-dark:#0b2447;--line:#cfd8e5;--muted:#5b6b82;
-  position:fixed;inset:0;z-index:40;overflow:hidden;
-  background:#0b2447 url('../assets/login-atc-chart.svg') center / cover no-repeat;
+  --gold:#ffc94a;--ink:#081a36;
+  position:fixed;inset:0;z-index:40;overflow:hidden;direction:rtl;
   font-family:"Segoe UI","Cairo","Noto Sans Arabic",Tahoma,Arial,sans-serif;
-  direction:rtl;
+  background:
+    linear-gradient(rgba(255,255,255,.035) 1px,transparent 1px) 0 0 / calc(40 * var(--s)) calc(40 * var(--s)),
+    linear-gradient(90deg,rgba(255,255,255,.035) 1px,transparent 1px) 0 0 / calc(40 * var(--s)) calc(40 * var(--s)),
+    radial-gradient(120vw 90vh at 80% 20%,#1c3d73,#081a36 60%,#05122a);
 }
 .login-screen.hidden{display:none}
 .login-ico{width:calc(18 * var(--s));height:calc(18 * var(--s));flex-shrink:0;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 
-/* Centred in the space above the footer. */
-.login-stage{
-  position:absolute;inset:0 0 calc(70 * var(--s)) 0;
-  display:flex;align-items:center;justify-content:center;
+/* Photo on the left 62% of the window, cut by a diagonal; the gold edge follows it. */
+.login-photo,.login-edge{position:absolute;left:0;top:0;bottom:0;width:62%}
+.login-photo{
+  background:url('../assets/login-terminal.webp') 30% 40% / cover no-repeat;
+  clip-path:polygon(0 0,100% 0,78% 100%,0 100%);
 }
-.login-holder{
-  width:calc(900 * var(--s));padding:calc(10 * var(--s));
-  background:#d9dee6;border-radius:calc(10 * var(--s));
-  box-shadow:0 calc(30 * var(--s)) calc(60 * var(--s)) rgba(0,0,0,.45);
+.login-photo::after{
+  content:"";position:absolute;inset:0;
+  background:linear-gradient(110deg,rgba(9,30,66,.55),rgba(25,70,150,.65));mix-blend-mode:multiply;
 }
-.login-strip{display:flex;background:#fff;border-radius:calc(6 * var(--s));overflow:hidden;min-height:calc(400 * var(--s))}
+.login-edge{background:var(--gold);clip-path:polygon(calc(100% - 3px) 0,100% 0,78% 100%,calc(78% - 3px) 100%)}
 
-/* Main section (right in RTL): title, fields, button. */
-.login-main{flex:1;padding:calc(18 * var(--s)) calc(22 * var(--s)) calc(22 * var(--s))}
-.login-head{
-  display:flex;justify-content:space-between;align-items:flex-start;gap:calc(12 * var(--s));
-  border-bottom:calc(2 * var(--s)) solid var(--navy);padding-bottom:calc(12 * var(--s));margin-bottom:calc(8 * var(--s));
+/* Slogan over the photo. */
+.login-quote{position:absolute;left:calc(56 * var(--s));bottom:calc(60 * var(--s));max-width:calc(440 * var(--s));color:#fff}
+.login-tag{
+  display:inline-flex;gap:calc(8 * var(--s));align-items:center;
+  background:rgba(255,201,74,.15);color:var(--gold);border:1px solid rgba(255,201,74,.4);
+  padding:calc(4 * var(--s)) calc(12 * var(--s));border-radius:999px;font-size:calc(12 * var(--s));font-weight:700;
 }
-.login-title{margin:0;font-size:calc(22 * var(--s));font-weight:800;color:var(--navy-dark);white-space:nowrap;line-height:1.5}
-.login-sub{margin:0;font-size:calc(13 * var(--s));color:var(--muted);line-height:1.6}
-.login-sqk{
-  font-family:Consolas,"Cascadia Mono",monospace;font-size:calc(12 * var(--s));font-weight:700;
-  background:#fff4d6;border:1px solid #f0c75a;color:#7a5600;
-  border-radius:calc(6 * var(--s));padding:calc(4 * var(--s)) calc(10 * var(--s));white-space:nowrap;
+.login-tag .login-ico{width:calc(14 * var(--s));height:calc(14 * var(--s));fill:currentColor;stroke:none}
+.login-quote-title{margin:calc(12 * var(--s)) 0 0;font-size:calc(34 * var(--s));line-height:1.35;font-weight:800;text-shadow:0 2px 12px rgba(0,0,0,.35)}
+.login-quote-sub{margin:calc(6 * var(--s)) 0 0;font-size:calc(14 * var(--s));opacity:.75}
+
+/* Glass card on the right. */
+.login-card{
+  position:absolute;right:calc(70 * var(--s));top:50%;transform:translateY(-50%);
+  width:calc(430 * var(--s));
+  padding:calc(24 * var(--s)) calc(36 * var(--s));border-radius:calc(24 * var(--s));
+  background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);
+  backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+  box-shadow:0 calc(30 * var(--s)) calc(80 * var(--s)) rgba(0,0,0,.45);color:#e8eefb;
 }
+/* The full company logo (tower, GCAAN, both names, wings) on a white plate. */
+.login-plate{
+  width:calc(236 * var(--s));margin:0 auto calc(12 * var(--s));padding:calc(8 * var(--s)) calc(12 * var(--s));
+  border-radius:calc(18 * var(--s));background:#fff;display:flex;align-items:center;justify-content:center;
+  box-shadow:0 0 0 calc(5 * var(--s)) rgba(255,255,255,.08),0 0 calc(40 * var(--s)) rgba(110,160,255,.35);
+}
+.login-plate img{display:block;width:100%;height:auto}
+.login-title{margin:0;text-align:center;font-size:calc(23 * var(--s));font-weight:800;color:#fff;line-height:1.5}
+.login-sub{margin:0 0 calc(8 * var(--s));text-align:center;font-size:calc(14 * var(--s));color:#9fb4d8}
+
 #login-form{display:flex;flex-direction:column}
-.login-label{display:block;font-size:calc(12 * var(--s));font-weight:700;color:#4a5a72;margin:calc(12 * var(--s)) 0 calc(6 * var(--s))}
+.login-label{display:block;font-size:calc(13 * var(--s));font-weight:700;margin:calc(10 * var(--s)) 0 calc(6 * var(--s));color:#c9d6ee}
 .login-field{position:relative}
-
 .login-box{
   display:flex;align-items:center;gap:calc(10 * var(--s));
-  height:calc(46 * var(--s));padding:0 calc(14 * var(--s));
-  background:#fbfcfe;border:calc(1.5 * var(--s)) solid #d5deeb;border-radius:calc(8 * var(--s));
-  color:#8796ab;cursor:text;transition:border-color .15s,box-shadow .15s;
+  height:calc(48 * var(--s));padding:0 calc(14 * var(--s));border-radius:calc(12 * var(--s));
+  background:rgba(5,18,42,.6);border:1px solid rgba(255,255,255,.12);color:#7f93b8;cursor:text;
+  transition:border-color .15s,box-shadow .15s;
 }
 .login-box input{
   flex:1;min-width:0;height:100%;border:0;outline:0;background:transparent;padding:0;
-  color:var(--navy-dark);font:inherit;font-size:calc(15 * var(--s));font-weight:600;caret-color:var(--navy);
+  color:#fff;font:inherit;font-size:calc(15 * var(--s));font-weight:600;caret-color:var(--gold);
 }
-.login-box input::placeholder{color:#8796ab;font-weight:500;opacity:1}
-/* Usernames and passwords are Latin: typed left-to-right, while the Arabic
-   placeholder reads right-to-left. */
+.login-box input::placeholder{color:#7f93b8;font-weight:500;opacity:1}
+/* Usernames and passwords are Latin: typed left-to-right, while the Arabic placeholder reads right-to-left. */
 .login-box input{direction:ltr;text-align:left}
 .login-box input:placeholder-shown{direction:rtl;text-align:right}
 #login-password:placeholder-shown{direction:ltr;text-align:left}
 #login-password::placeholder{direction:rtl;text-align:right}
 .login-box input:focus,.login-box input:focus-visible{outline:0;border:0;box-shadow:none;background:transparent}
 .login-box input:-webkit-autofill,.login-box input:-webkit-autofill:hover,.login-box input:-webkit-autofill:focus{
-  -webkit-text-fill-color:var(--navy-dark);transition:background-color 9999s ease-out;box-shadow:inset 0 0 0 1000px #fbfcfe;
+  -webkit-text-fill-color:#fff;transition:background-color 9999s ease-out;box-shadow:inset 0 0 0 1000px transparent;
 }
-.login-box:focus-within{border-color:var(--navy);box-shadow:0 0 0 calc(4 * var(--s)) rgba(25,55,109,.12);color:var(--navy)}
-.login-box:has(input.login-field-invalid){border-color:#d93848;box-shadow:0 0 0 calc(4 * var(--s)) rgba(217,56,72,.14)}
+.login-box:focus-within{border-color:var(--gold);box-shadow:0 0 0 calc(3 * var(--s)) rgba(255,201,74,.18);color:#fff}
+.login-box:has(input.login-field-invalid){border-color:#ff5d6c;box-shadow:0 0 0 calc(3 * var(--s)) rgba(255,93,108,.22)}
 
 .login-hit{border:0;padding:0;background:transparent;cursor:pointer;font:inherit;outline:0}
-.login-hit:focus-visible{box-shadow:0 0 0 calc(2 * var(--s)) #fff,0 0 0 calc(4 * var(--s)) var(--navy)}
-.login-hit-eye{display:flex;align-items:center;justify-content:center;color:#8796ab;border-radius:50%;width:calc(30 * var(--s));height:calc(30 * var(--s))}
-.login-hit-eye:hover{color:var(--navy);background:#eef2f8}
-.login-hit-eye[aria-pressed="true"]{color:var(--navy);background:#e3eaf5}
+.login-hit:focus-visible{box-shadow:0 0 0 calc(2 * var(--s)) #fff,0 0 0 calc(4 * var(--s)) var(--gold)}
+.login-hit-eye{display:flex;align-items:center;justify-content:center;color:#7f93b8;border-radius:50%;width:calc(30 * var(--s));height:calc(30 * var(--s))}
+.login-hit-eye:hover{color:#fff;background:rgba(255,255,255,.08)}
+.login-hit-eye[aria-pressed="true"]{color:var(--gold);background:rgba(255,201,74,.12)}
 .login-hit-forgot{
-  align-self:flex-end;margin:calc(10 * var(--s)) 0 calc(16 * var(--s));padding:calc(2 * var(--s)) calc(4 * var(--s));
-  color:var(--navy);font-size:calc(13 * var(--s));font-weight:700;border-radius:calc(4 * var(--s));
+  align-self:flex-end;margin:calc(8 * var(--s)) 0 calc(14 * var(--s));padding:calc(2 * var(--s)) calc(4 * var(--s));
+  color:var(--gold);font-size:calc(13 * var(--s));font-weight:700;border-radius:calc(4 * var(--s));
 }
 .login-hit-forgot:hover{text-decoration:underline}
 .login-hit-submit{
-  height:calc(50 * var(--s));border-radius:calc(8 * var(--s));background:var(--navy);color:#fff;
-  font-size:calc(17 * var(--s));font-weight:800;transition:background .15s;
+  height:calc(50 * var(--s));border-radius:calc(12 * var(--s));
+  background:linear-gradient(90deg,#ffc94a,#ffb020);color:var(--ink);font-size:calc(17 * var(--s));font-weight:800;
+  transition:filter .15s;
 }
-.login-hit-submit:hover{background:#21447f}
-.login-hit-submit:active{background:var(--navy-dark)}
-.login-hit-submit:disabled{cursor:not-allowed;background:#8a99b3}
+.login-hit-submit:hover{filter:brightness(1.06)}
+.login-hit-submit:active{filter:brightness(.94)}
+.login-hit-submit:disabled{cursor:not-allowed;filter:grayscale(.8) brightness(.7)}
 
-/* Message line between the links and the button: error (red), info (blue), Caps Lock (amber). */
+/* Message line above the button: error (red), info (blue), Caps Lock (amber). */
 .login-message{
-  margin:0 0 calc(12 * var(--s));padding:calc(8 * var(--s)) calc(12 * var(--s));
-  border-radius:calc(8 * var(--s));border:1px solid #f3b8be;background:#fdeef0;color:#a3182a;
+  margin:0 0 calc(12 * var(--s));padding:calc(8 * var(--s)) calc(12 * var(--s));border-radius:calc(10 * var(--s));
+  border:1px solid rgba(255,93,108,.55);background:rgba(255,93,108,.14);color:#ffd5d9;
   font-size:calc(13.5 * var(--s));font-weight:700;line-height:1.5;
 }
 .login-message.is-long{font-size:calc(12.5 * var(--s))}
-.login-message[data-kind="info"]{border-color:#b9cdf0;background:#edf3fd;color:var(--navy)}
-.login-message[data-kind="caps"]{border-color:#f0c75a;background:#fff7e0;color:#7a5600}
+.login-message[data-kind="info"]{border-color:rgba(120,170,255,.55);background:rgba(120,170,255,.14);color:#d6e4ff}
+.login-message[data-kind="caps"]{border-color:rgba(255,201,74,.55);background:rgba(255,201,74,.12);color:#ffe7a8}
 .login-message.hidden{display:none}
 .login-message:not(.hidden){animation:login-message-in .2s ease both}
 @keyframes login-message-in{from{opacity:0;transform:translateY(calc(-4 * var(--s)))}to{opacity:1;transform:none}}
 
-/* Stub (left in RTL): logo and the strip's data cells. */
-.login-stub{
-  width:calc(250 * var(--s));flex-shrink:0;background:#f6f8fc;border-right:1px solid var(--line);
-  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:calc(12 * var(--s));
-  padding:calc(18 * var(--s)) calc(22 * var(--s));
-}
-.login-logo{width:calc(190 * var(--s));height:auto;mix-blend-mode:multiply}
-.login-cells{display:flex;width:100%;margin:0;border:1px solid var(--line);border-radius:calc(6 * var(--s));background:#fff}
-.login-cells > div{flex:1;padding:calc(6 * var(--s)) calc(4 * var(--s));text-align:center;border-left:1px solid var(--line)}
-.login-cells > div:last-child{border-left:0}
-.login-cells dt{font-size:calc(9.5 * var(--s));color:#7a889c;font-weight:600}
-.login-cells dd{margin:0;font-family:Consolas,"Cascadia Mono",monospace;font-size:calc(13 * var(--s));color:var(--navy-dark);white-space:nowrap}
-.login-bar{width:calc(16 * var(--s));flex-shrink:0;background:var(--navy)}
-
-/* Footer: unit name pill, developer, tagline. */
+/* Card footer: unit name with the gear, then version and developer. */
 .login-footer{
-  position:absolute;left:0;right:0;bottom:calc(20 * var(--s));
-  display:flex;justify-content:center;align-items:center;gap:calc(28 * var(--s));
-  color:#c7d6f0;font-size:calc(13 * var(--s));
+  display:flex;justify-content:space-between;align-items:center;gap:calc(10 * var(--s));
+  margin-top:calc(16 * var(--s));padding-top:calc(12 * var(--s));border-top:1px solid rgba(255,255,255,.1);
+  font-size:calc(12 * var(--s));color:#8aa0c6;
 }
-.login-unit-pill{
-  display:flex;align-items:center;gap:calc(8 * var(--s));
-  border:1px solid rgba(255,255,255,.35);border-radius:999px;padding:calc(6 * var(--s)) calc(16 * var(--s));color:#fff;
-}
+.login-unit-pill{display:flex;align-items:center;gap:calc(6 * var(--s));color:#dfe8fa;min-width:0}
 .login-unit-name{
-  max-width:calc(260 * var(--s));height:calc(22 * var(--s));overflow:hidden;
+  max-width:calc(160 * var(--s));height:calc(22 * var(--s));overflow:hidden;
   display:flex;align-items:center;line-height:1.1;
-  font-size:calc(13.5 * var(--s) * var(--unit-scale, 1));font-weight:700;white-space:nowrap;
+  font-size:calc(13 * var(--s) * var(--unit-scale, 1));font-weight:700;white-space:nowrap;
 }
 /* A name too long for one line at a readable size: two smaller lines. */
 .login-unit-name.is-two-lines{white-space:normal;font-size:calc(10 * var(--s));line-height:1.05;height:calc(24 * var(--s))}
 .login-unit-name.is-hint{color:#9fb6cf;font-weight:600;cursor:help}
-.login-credit{font-weight:600}
-.login-tagline{opacity:.8}
+.login-credit{white-space:nowrap}
 
 /* Recent-usernames list under the username field (replaces the WebView's "Saved info" box). */
 .login-suggestions{
   position:absolute;top:calc(100% + 4 * var(--s));left:0;right:0;z-index:5;
   margin:0;padding:calc(4 * var(--s));list-style:none;
-  background:#fff;border:1px solid #d5deeb;border-radius:calc(8 * var(--s));
-  box-shadow:0 calc(12 * var(--s)) calc(28 * var(--s)) rgba(11,36,71,.18);
+  background:#0d2447;border:1px solid rgba(255,201,74,.45);border-radius:calc(10 * var(--s));
+  box-shadow:0 calc(12 * var(--s)) calc(28 * var(--s)) rgba(0,0,0,.4);
 }
 .login-suggestions.hidden{display:none}
 .login-suggestions li{
   padding:calc(6 * var(--s)) calc(12 * var(--s));border-radius:calc(6 * var(--s));
-  color:var(--navy-dark);font-size:calc(14 * var(--s));font-weight:600;text-align:left;cursor:pointer;
+  color:#fff;font-size:calc(14 * var(--s));font-weight:600;text-align:left;cursor:pointer;
 }
-.login-suggestions li:hover,.login-suggestions li.is-active{background:#e6edf8}
+.login-suggestions li:hover,.login-suggestions li.is-active{background:rgba(255,201,74,.18)}

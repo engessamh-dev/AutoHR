@@ -17,7 +17,7 @@ import { runStartupGate } from "./screens/setup.js";
 import { showWhatsNewIfUpdated } from "./whats-new.js";
 import { renderAudit }     from "./screens/audit.js";
 import { can, roleLabels } from "./permissions.js";
-import { APP_VERSION, formatAppVersion } from "./version.js";
+import { formatAppVersion } from "./version.js";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { initTheme, mountThemeMenu } from "./theme.js";
@@ -114,21 +114,6 @@ function applyAppVersion() {
   document.querySelectorAll("[data-app-version]").forEach(el => {
     el.textContent = formatAppVersion();
   });
-  // The login strip has its own "الإصدار" label, so its cell holds the number only.
-  const loginVersion = document.getElementById("login-app-version");
-  if (loginVersion) loginVersion.textContent = APP_VERSION;
-}
-
-/** UTC clock on the login strip (HH:MM), as on an air-traffic flight strip. */
-function startLoginUtcClock() {
-  const el = document.getElementById("login-utc");
-  if (!el) return;
-  const tick = () => {
-    const now = new Date();
-    el.textContent = `${String(now.getUTCHours()).padStart(2, "0")}:${String(now.getUTCMinutes()).padStart(2, "0")}`;
-  };
-  tick();
-  setInterval(tick, 15000);
 }
 
 async function applyLoginBranding() {
@@ -794,7 +779,6 @@ document.addEventListener("DOMContentLoaded", async () => {
   });
 
   bindLoginUsernameSuggestions();
-  startLoginUtcClock();
 
   const loginPassword = document.getElementById("login-password");
   const togglePassword = document.getElementById("btn-toggle-password");
