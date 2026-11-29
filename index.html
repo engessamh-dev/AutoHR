@@ -11,31 +11,59 @@
 <body class="overflow-hidden">
 
   <div id="login-screen" class="login-screen">
-    <!-- The design (logo, title, frames, icons, button, footer) is the background
-         picture; only the parts that change or react are real elements, placed
-         on the picture's own coordinates (see login.css). -->
+    <!-- Air-traffic flight progress strip on an en-route chart (see login.css). -->
     <main class="login-stage" aria-label="نظام الأرشفة الإلكتروني وإدارة معلومات الموظفين">
-      <h1 class="sr-only">نظام الأرشفة الإلكتروني وإدارة معلومات الموظفين</h1>
-      <div class="login-card-top" aria-hidden="true"></div>
-      <div class="login-card-ext" aria-hidden="true"></div>
-      <div class="login-card-cap" aria-hidden="true"></div>
-      <form id="login-form" novalidate autocomplete="off">
-        <label class="login-box login-box-username">
-          <input id="login-username" name="cnsarch-login-user" type="text" placeholder="اسم المستخدم" dir="ltr" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="اسم المستخدم" role="combobox" aria-autocomplete="list" aria-controls="login-suggestions" aria-expanded="false" />
-        </label>
-        <label class="login-box login-box-password">
-          <input id="login-password" name="cnsarch-login-secret" type="password" placeholder="كلمة المرور" dir="ltr" autocomplete="off" aria-label="كلمة المرور" />
-        </label>
-        <button id="btn-toggle-password" class="login-hit login-hit-eye" type="button" aria-label="إظهار كلمة المرور" aria-pressed="false"></button>
-        <button type="submit" class="login-hit login-hit-submit" aria-label="تسجيل الدخول"></button>
-      </form>
-      <button id="btn-forgot-password" type="button" class="login-hit login-hit-forgot" aria-label="نسيت كلمة المرور؟"></button>
-      <ul id="login-suggestions" class="login-suggestions hidden" role="listbox" aria-label="أسماء مستخدمين سابقة"></ul>
-      <span id="login-unit-name" class="login-unit-name is-hint">لم يُحدَّد اسم الشعبة/الوحدة</span>
-      <p id="login-error" class="login-message hidden" role="alert" aria-live="assertive"></p>
+      <div class="login-holder">
+        <div class="login-strip">
+          <section class="login-main">
+            <header class="login-head">
+              <div>
+                <h1 class="login-title">نظام الأرشفة الإلكتروني</h1>
+                <p class="login-sub">وإدارة معلومات الموظفين</p>
+              </div>
+              <span class="login-sqk" dir="ltr" aria-hidden="true">SQK 7000</span>
+            </header>
+            <form id="login-form" novalidate autocomplete="off">
+              <label class="login-label" for="login-username">اسم المستخدم</label>
+              <div class="login-field">
+                <label class="login-box login-box-username">
+                  <svg class="login-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg>
+                  <input id="login-username" name="cnsarch-login-user" type="text" placeholder="اسم المستخدم" dir="ltr" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="اسم المستخدم" role="combobox" aria-autocomplete="list" aria-controls="login-suggestions" aria-expanded="false" />
+                </label>
+                <ul id="login-suggestions" class="login-suggestions hidden" role="listbox" aria-label="أسماء مستخدمين سابقة"></ul>
+              </div>
+              <label class="login-label" for="login-password">كلمة المرور</label>
+              <label class="login-box login-box-password">
+                <svg class="login-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+                <input id="login-password" name="cnsarch-login-secret" type="password" placeholder="كلمة المرور" dir="ltr" autocomplete="off" aria-label="كلمة المرور" />
+                <button id="btn-toggle-password" class="login-hit login-hit-eye" type="button" aria-label="إظهار كلمة المرور" aria-pressed="false">
+                  <svg class="login-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+                </button>
+              </label>
+              <button id="btn-forgot-password" type="button" class="login-hit login-hit-forgot">نسيت كلمة المرور؟</button>
+              <p id="login-error" class="login-message hidden" role="alert" aria-live="assertive"></p>
+              <button type="submit" class="login-hit login-hit-submit">تسجيل الدخول</button>
+            </form>
+          </section>
+          <aside class="login-stub" aria-label="بيانات النظام">
+            <img src="/src/assets/branding/company-logo.png" class="login-logo" alt="الشركة العامة لإدارة المطارات والملاحة الجوية" />
+            <dl class="login-cells" dir="ltr">
+              <div><dt>الإصدار</dt><dd id="login-app-version" class="login-version"></dd></div>
+              <div><dt>FIR</dt><dd>ORBB</dd></div>
+              <div><dt>UTC</dt><dd id="login-utc">--:--</dd></div>
+            </dl>
+          </aside>
+          <div class="login-bar" aria-hidden="true"></div>
+        </div>
+      </div>
     </main>
     <footer class="login-footer">
-      <span id="login-app-version" class="login-version" data-app-version dir="rtl"></span>
+      <span class="login-unit-pill">
+        <svg class="login-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.5 2.6a7 7 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6a7 7 0 0 0 0 2.4l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 2 1.2L10 21h4l.5-2.6a7 7 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2z"/></svg>
+        <span id="login-unit-name" class="login-unit-name is-hint">لم يُحدَّد اسم الشعبة/الوحدة</span>
+      </span>
+      <span class="login-credit" dir="ltr">Developer: Eng. Essam Hassan</span>
+      <span class="login-tagline">آمن • موثوق • احترافي</span>
     </footer>
   </div>
 
