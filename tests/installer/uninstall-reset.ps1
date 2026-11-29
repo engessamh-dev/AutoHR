@@ -9,8 +9,7 @@
 # Rust's own tests cover that function (storage.rs). This script checks what the uninstaller
 # leaves on disk, and that the installed program starts.
 param(
-  [Parameter(Mandatory)] [string] $Installer,      # the new CNSArch_x.y.z_x64-setup.exe
-  [string] $OldInstaller = ""                      # optional: 1.1.1 installer, to show the old bug
+  [Parameter(Mandatory)] [string] $Installer       # the new CNSArch_x.y.z_x64-setup.exe
 )
 $ErrorActionPreference = "Stop"
 if (-not $env:GITHUB_ACTIONS) { throw "Refusing to run outside GitHub Actions: this deletes CNSArch data." }
@@ -75,15 +74,6 @@ function Check-DataSafe {
   Check (Test-Path (Join-Path $DataRoot "database.db")) "chosen data folder untouched (database.db)"
   Check (Test-Path (Join-Path $DataRoot "Data\fake-employee-file.txt")) "chosen data folder untouched (files)"
   Check (Test-Path (Join-Path $BackupRoot "fake-backup.cnsarchbak")) "chosen backup folder untouched"
-}
-
-if ($OldInstaller -and (Test-Path $OldInstaller)) {
-  Step "Before the fix: 1.1.1 uninstaller with 'Delete the application data'"
-  Reset-All
-  Install $OldInstaller
-  Fake-Setup
-  Uninstall @("/DELETEAPPDATA")
-  Write-Host ("1.1.1 left config.json behind: {0}; next start shows: {1} (the reported bug)" -f (Test-Path (Join-Path $AppFolder "config.json")), (StartupScreen))
 }
 
 Step "1. Plain uninstall keeps everything"

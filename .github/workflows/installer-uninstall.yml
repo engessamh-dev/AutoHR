@@ -43,16 +43,10 @@ jobs:
       - name: Build the NSIS installer (unsigned, test only)
         run: npx tauri build --bundles nsis
 
-      - name: Download the 1.1.1 installer (to show the old behaviour)
-        shell: pwsh
-        continue-on-error: true
-        run: |
-          Invoke-WebRequest "https://github.com/engessamh-dev/CNSArch-releases/releases/download/v1.1.1/CNSArch_1.1.1_x64-setup.exe" -OutFile "$env:RUNNER_TEMP\old-setup.exe"
-
       - name: Uninstall / reinstall scenarios
         shell: pwsh
         run: |
           $installer = Get-ChildItem -Recurse -Path target -Filter "*-setup.exe" | Where-Object FullName -like "*bundle\nsis*" | Select-Object -First 1
           if (-not $installer) { throw "installer not found" }
           Write-Host "Testing $($installer.FullName)"
-          ./tests/installer/uninstall-reset.ps1 -Installer $installer.FullName -OldInstaller "$env:RUNNER_TEMP\old-setup.exe"
+          ./tests/installer/uninstall-reset.ps1 -Installer $installer.FullName
