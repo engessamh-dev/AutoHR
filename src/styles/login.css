@@ -48,13 +48,10 @@
   backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
   box-shadow:0 calc(30 * var(--s)) calc(80 * var(--s)) rgba(0,0,0,.45);color:#e8eefb;
 }
-/* The full company logo (tower, GCAAN, both names, wings) on a white plate. */
-.login-plate{
-  width:calc(236 * var(--s));margin:0 auto calc(12 * var(--s));padding:calc(8 * var(--s)) calc(12 * var(--s));
-  border-radius:calc(18 * var(--s));background:#fff;display:flex;align-items:center;justify-content:center;
-  box-shadow:0 0 0 calc(5 * var(--s)) rgba(255,255,255,.08),0 0 calc(40 * var(--s)) rgba(110,160,255,.35);
-}
-.login-plate img{display:block;width:100%;height:auto}
+/* The full company logo (tower, GCAAN, both names, wings) with its white removed
+   and its dark navy lightened (company-logo-reverse.png), so it reads on the dark card. */
+.login-plate{width:calc(250 * var(--s));margin:0 auto calc(10 * var(--s))}
+.login-plate img{display:block;width:100%;height:auto;filter:drop-shadow(0 0 calc(12 * var(--s)) rgba(140,180,255,.3))}
 .login-title{margin:0;text-align:center;font-size:calc(23 * var(--s));font-weight:800;color:#fff;line-height:1.5}
 .login-sub{margin:0 0 calc(8 * var(--s));text-align:center;font-size:calc(14 * var(--s));color:#9fb4d8}
 
