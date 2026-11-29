@@ -1,0 +1,52 @@
+# Builds the Windows installer and checks, on a throwaway runner with invented data, that
+# "Delete the application data" in the uninstaller brings back the first-run setup while the
+# chosen data and backup folders are never touched. Nothing is signed or published.
+name: Installer uninstall test
+
+on:
+  pull_request:
+    paths:
+      - "src-tauri/windows/**"
+      - "src-tauri/tauri.conf.json"
+      - "tests/installer/**"
+      - ".github/workflows/installer-uninstall.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: installer-uninstall-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  uninstall:
+    runs-on: windows-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target"
+
+      - name: Install npm packages
+        run: npm ci
+
+      - name: Build the NSIS installer (unsigned, test only)
+        run: npx tauri build --bundles nsis
+
+      - name: Uninstall / reinstall scenarios
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem -Recurse -Path target -Filter "*-setup.exe" | Where-Object FullName -like "*bundle\nsis*" | Select-Object -First 1
+          if (-not $installer) { throw "installer not found" }
+          Write-Host "Testing $($installer.FullName)"
+          ./tests/installer/uninstall-reset.ps1 -Installer $installer.FullName

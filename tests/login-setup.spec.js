@@ -53,6 +53,28 @@ test("first run: folders, the administrator's own account, names, recovery code,
   expect(await calls(page, "cmd_login")).toEqual([]);
 });
 
+test("first run: a data folder that already holds a database gets a prominent warning", async ({ page }) => {
+  await start(page, { existingDb: ["D:\\CNSArch-Data"] });
+  const alert = page.locator("#setup-warnings .setup-alert");
+  await expect(alert).toBeVisible();
+  await expect(alert).toHaveAttribute("role", "alert");
+  await expect(alert).toContainText("انتبه: هذا المجلد يحتوي على بيانات سابقة للبرنامج");
+  await expect(alert).toContainText("D:\\CNSArch-Data");
+  await expect(alert).toContainText("اختر مجلدًا فارغًا");
+  // An empty folder removes it.
+  await page.fill("#setup-data-root", "D:\\NewData");
+  await page.dispatchEvent("#setup-data-root", "change");
+  await expect(alert).toHaveCount(0);
+});
+
+test("recovering a missing data folder keeps the quiet note for the existing database", async ({ page }) => {
+  await start(page, { state: "data_missing", data_root: "D:\\Old", backup_root: "E:\\CNSArch-Backups", existingDb: ["F:\\Moved"] });
+  await page.fill("#setup-data-root", "F:\\Moved");
+  await page.dispatchEvent("#setup-data-root", "change");
+  await expect(page.locator("#setup-warnings .setup-note.is-info")).toContainText("وسيتم استخدامها كما هي");
+  await expect(page.locator("#setup-warnings .setup-alert")).toHaveCount(0);
+});
+
 test("a database that cannot be opened keeps its reason on screen", async ({ page }) => {
   await start(page, { state: "open_failed", data_root: "D:\\CNSArch-Data", backup_root: "E:\\CNSArch-Backups", needsAdmin: false,
     message: "قاعدة البيانات أُنشئت بإصدار أحدث من البرنامج (إصدار المخطط 14، والمدعوم 11)." });

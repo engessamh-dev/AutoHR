@@ -1158,6 +1158,15 @@ html[data-ui-scale] #app-shell { height: calc(100vh / var(--ui-scale)); }
 .setup-note{font-size:12.5px;line-height:1.7;border-radius:8px;padding:8px 10px;margin:0}
 .setup-note.is-warn{color:var(--ui-warn);background:var(--ui-warn-bg);border:1px solid var(--ui-warn-line)}
 .setup-note.is-info{color:var(--ui-info);background:var(--ui-info-bg);border:1px solid var(--ui-info-line)}
+.setup-alert{display:flex;gap:12px;align-items:flex-start;padding:12px 14px;border-radius:10px;color:var(--ui-text-strong);background:var(--ui-warn-bg);border:2px solid var(--ui-warn);border-inline-start-width:6px;box-shadow:0 0 0 3px color-mix(in srgb,var(--ui-warn) 22%,transparent);animation:setup-alert-in .5s ease-out 2}
+.setup-alert-icon{flex:none;width:30px;height:30px;color:var(--ui-warn)}
+.setup-alert-text{display:flex;flex-direction:column;gap:4px;min-width:0}
+.setup-alert-text strong{font-size:15px;line-height:1.5;color:var(--ui-warn)}
+.setup-alert-text p{margin:0;font-size:13px;line-height:1.7}
+.setup-alert-text bdi{font-weight:700;word-break:break-all}
+.setup-alert-hint{font-weight:700;color:var(--ui-warn)}
+@keyframes setup-alert-in{0%{transform:scale(.98);box-shadow:0 0 0 0 color-mix(in srgb,var(--ui-warn) 55%,transparent)}100%{transform:scale(1);box-shadow:0 0 0 3px color-mix(in srgb,var(--ui-warn) 22%,transparent)}}
+@media (prefers-reduced-motion:reduce){.setup-alert{animation:none}}
 .setup-note.is-ok{color:var(--ui-ok);background:var(--ui-ok-bg);border:1px solid var(--ui-ok-line)}
 .field-warning{font-size:12px;color:var(--ui-warn);margin:0}
 .field-warning.hidden{display:none}

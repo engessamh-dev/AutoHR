@@ -25,6 +25,9 @@ const TEXT = {
   missingIntro: "لم يتم العثور على قاعدة البيانات في المجلد المحدد. لن يُنشئ البرنامج قاعدة بيانات فارغة حتى لا تضيع بياناتك. صِل القرص أو مجلد الشبكة ثم اضغط «إعادة المحاولة»، أو اختر المجلد الذي يحتوي على الملف «database.db»",
   failedIntro: "قاعدة البيانات موجودة لكن تعذر فتحها، والسبب مكتوب أدناه. لا تحذف المجلد ولا تنقله. إذا لم يتضح الحل، تواصل مع الدعم الفني.",
   existing: "يحتوي المجلد المختار على قاعدة بيانات CNSArch موجودة، وسيتم استخدامها كما هي.",
+  existingTitle: "انتبه: هذا المجلد يحتوي على بيانات سابقة للبرنامج",
+  existingBody: "سيفتح البرنامج البيانات القديمة كما هي، بموظفيها ووثائقها وحساباتها. الدخول يكون باسم المستخدم وكلمة المرور القديمين، ولن يُطلب إنشاء حساب مسؤول جديد إذا كان موجودًا فيها.",
+  existingHint: "تريد بداية جديدة؟ اختر مجلدًا فارغًا لمجلد البيانات.",
   adjusted: "اخترت قرصًا كاملًا أو مجلدًا فيه ملفات أخرى، لذلك سيُنشئ البرنامج مجلدًا خاصًا به:",
   chooseData: "اختر مجلد البيانات والمرفقات",
   chooseBackup: "اختر مجلد النسخ الاحتياطية",
@@ -59,6 +62,18 @@ function showStep(step, { indicator = true } = {}) {
   $(`setup-step-${step}`).querySelector("input:not([type=checkbox]), button")?.focus();
 }
 
+const WARNING_ICON = `<svg class="setup-alert-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>`;
+
+/** The prominent first-run notice for a data folder that already holds a database. */
+function existingDatabaseAlert(dataRoot) {
+  return `<div class="setup-alert" role="alert">${WARNING_ICON}<div class="setup-alert-text">`
+    + `<strong>${escHtml(TEXT.existingTitle)}</strong>`
+    + `<p><bdi dir="ltr">${escHtml(dataRoot)}</bdi></p>`
+    + `<p>${escHtml(TEXT.existingBody)}</p>`
+    + `<p class="setup-alert-hint">${escHtml(TEXT.existingHint)}</p>`
+    + `</div></div>`;
+}
+
 /** Step 1: data and backup folders. Resolves once a database is open. */
 function runFolderStep(status, { firstRun }) {
   const form = $("setup-form");
@@ -68,8 +83,9 @@ function runFolderStep(status, { firstRun }) {
   const submit = $("setup-submit");
   const retry = $("setup-retry");
   const showError = message => setError("setup-error", message);
-  const showWarnings = (list = [], info = []) => {
+  const showWarnings = (list = [], info = [], alert = "") => {
     warnings.innerHTML = [
+      alert,
       ...list.map(w => `<p class="setup-note is-warn">${escHtml(w)}</p>`),
       ...info.map(i => `<p class="setup-note is-info">${i}</p>`),
     ].join("");
@@ -97,8 +113,13 @@ function runFolderStep(status, { firstRun }) {
         const paths = [result.data_root !== dataRoot ? result.data_root : "", result.backup_root !== backupRoot ? result.backup_root : ""].filter(Boolean);
         info.push(`${TEXT.adjusted} ${paths.map(p => `<bdi dir="ltr">${escHtml(p)}</bdi>`).join(" و ")}`);
       }
-      if (result.existing_database) info.push(escHtml(TEXT.existing));
-      showWarnings(result.warnings, info);
+      // On first run an existing database means the old accounts come back instead of the new
+      // administrator the user expects to create: say so loudly. When recovering a missing data
+      // folder, using the existing database is the whole point, so the quiet note is enough.
+      let alert = "";
+      if (result.existing_database && firstRun) alert = existingDatabaseAlert(result.data_root);
+      else if (result.existing_database) info.push(escHtml(TEXT.existing));
+      showWarnings(result.warnings, info, alert);
       return result;
     } catch (err) {
       showWarnings();
