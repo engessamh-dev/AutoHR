@@ -174,3 +174,18 @@ test("a vehicle in the vehicles list counts for the document status (and the exp
   await columns(page, ["documents_status"]);
   await expect(cells(page, 0).nth(2)).toHaveText("منتهٍ: سنوية المركبة \u20681\u2069");
 });
+
+test("the printed logo has no background unless «خلفية الشعار» is ticked, and the choice is remembered", async ({ page }) => {
+  await openReports(page, [person(1)]);
+  await page.evaluate(() => { window.print = () => {}; HTMLIFrameElement.prototype.focus = () => {}; });
+  const printedLogo = async () => {
+    await page.locator("#report-print").click();
+    await expect.poll(() => page.evaluate(() => document.querySelectorAll("iframe").length)).toBeGreaterThan(0);
+    return page.evaluate(() => [...document.querySelectorAll("iframe")].pop().contentDocument.querySelector(".report-head img").getAttribute("src"));
+  };
+  await expect(page.locator("#report-logo-bg")).not.toBeChecked();
+  expect(await printedLogo()).toContain("company-logo-print");
+  await page.locator("#report-logo-bg").check();
+  expect(await page.evaluate(() => localStorage.getItem("autohr.reportBuilder.logoBackground"))).toBe("1");
+  expect(await printedLogo()).toMatch(/company-logo\.png/);
+});
