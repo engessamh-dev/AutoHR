@@ -40,13 +40,24 @@ function Invoke-App([string] $command, [string] $jsonArgs = "{}") {
   $process = Start-Process -FilePath $Exe -PassThru
   try {
     $out = & node $Cdp $Port $command $jsonArgs
-    if ($LASTEXITCODE -ne 0) { throw "cdp.mjs failed for $command" }
+    if ($LASTEXITCODE -ne 0) { Show-Diagnostics $process; throw "cdp.mjs failed for $command" }
     return ($out | Select-Object -Last 1 | ConvertFrom-Json)
   } finally {
     Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
     Get-Process CNSArch -ErrorAction SilentlyContinue | Stop-Process -Force
     Start-Sleep -Seconds 2
   }
+}
+function Show-Diagnostics($process) {
+  Write-Host "--- diagnostics ---"
+  $process.Refresh()
+  Write-Host "process exited: $($process.HasExited) code: $(if ($process.HasExited) { $process.ExitCode })"
+  Get-Process CNSArch, msedgewebview2 -ErrorAction SilentlyContinue | Format-Table Id, ProcessName, MainWindowTitle -AutoSize | Out-String | Write-Host
+  Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Where-Object LocalPort -ge 9000 | Format-Table LocalAddress, LocalPort, OwningProcess -AutoSize | Out-String | Write-Host
+  Get-ChildItem (Join-Path $AppFolder "Logs") -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "== $($_.FullName)"; Get-Content $_.FullName -Tail 30 | Write-Host }
+  Get-WinEvent -FilterHashtable @{ LogName = "Application"; Level = 2; StartTime = (Get-Date).AddMinutes(-5) } -MaxEvents 5 -ErrorAction SilentlyContinue | Format-List TimeCreated, ProviderName, Message | Out-String | Write-Host
+  $wv = Get-ItemProperty "HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" -ErrorAction SilentlyContinue
+  Write-Host "WebView2 runtime: $($wv.pv)"
 }
 function StartupState { (Invoke-App "cmd_get_startup_status").state }
 function Reset-All {
