@@ -28,7 +28,7 @@
       StrCpy $R1 0
       ClearErrors
       FindFirst $R0 $0 "$R2\*.*"
-      ${DoWhile} ${Errors} == false
+      ${DoUntil} ${Errors}
         ${If} $0 != "."
         ${AndIf} $0 != ".."
         ${AndIf} $0 != "config.json"
