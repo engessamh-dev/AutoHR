@@ -232,19 +232,19 @@ test("missing employee data: counted in the list, the header and the tab, outlin
   });
   await page.evaluate(() => window.renderActual("employees"));
   // Phone and education are missing; email is optional.
-  await expect(page.locator('.table-row[data-id="1"] .emp-missing-badge')).toHaveText("ناقص 2");
+  await expect(page.locator('.table-row[data-id="1"] .emp-missing-badge')).toHaveText("نقص 2");
   await expect(page.locator('.table-row[data-id="1"] .emp-missing-badge')).toHaveAttribute("title", "بيانات ناقصة: رقم الهاتف، التحصيل الدراسي");
   await page.locator('.table-row[data-id="1"]').click();
-  await expect(page.locator("#emp-panel-missing .emp-missing-badge")).toHaveText("ناقص 2");
-  await expect(page.locator('.emp-tab-count[data-count-for="basic"]')).toHaveText("ناقص 2");
+  await expect(page.locator("#emp-panel-missing .emp-missing-badge")).toHaveText("نقص 2");
+  await expect(page.locator('.emp-tab-count[data-count-for="basic"]')).toHaveText("نقص 2");
   await expect(page.locator("#f-phone").locator("xpath=..")).toHaveClass(/emp-is-missing/);
   await expect(page.locator("#f-email").locator("xpath=..")).not.toHaveClass(/emp-is-missing/);
   await page.fill("#f-phone", "07700000000");
-  await expect(page.locator("#emp-panel-missing .emp-missing-badge")).toHaveText("ناقص 1");
+  await expect(page.locator("#emp-panel-missing .emp-missing-badge")).toHaveText("نقص 1");
   await expect(page.locator("#f-phone").locator("xpath=..")).not.toHaveClass(/emp-is-missing/);
   // Still counted from another tab.
   await page.locator('.tab-btn[data-tab="documents"]').click();
-  await expect(page.locator('.emp-tab-count[data-count-for="basic"]')).toHaveText("ناقص 1");
+  await expect(page.locator('.emp-tab-count[data-count-for="basic"]')).toHaveText("نقص 1");
 });
 
 test("missing employee data: each empty part of a split name, and the parents' birth dates and places, count", async ({ page }) => {
@@ -258,10 +258,10 @@ test("missing employee data: each empty part of a split name, and the parents' b
   });
   await page.evaluate(() => window.renderActual("employees"));
   const badge = page.locator('.table-row[data-id="1"] .emp-missing-badge');
-  await expect(badge).toHaveText("ناقص 6");
+  await expect(badge).toHaveText("نقص 6");
   await expect(badge).toHaveAttribute("title", "بيانات ناقصة: اسم الأم: الجد، اسم الأم: اللقب، تاريخ ولادة الأب، محل ولادة الأب، تاريخ ولادة الأم، محل ولادة الأم");
   await page.locator('.table-row[data-id="1"]').click();
-  await expect(page.locator('.emp-tab-count[data-count-for="basic"]')).toHaveText("ناقص 6");
+  await expect(page.locator('.emp-tab-count[data-count-for="basic"]')).toHaveText("نقص 6");
   const mother = page.locator('.name-fields[data-name-key="mother_name"]');
   await expect(mother).toHaveClass(/emp-part-missing/);
   await expect(mother.locator('.name-part[data-part="grandfather"]')).toHaveClass(/is-missing/);
@@ -269,14 +269,14 @@ test("missing employee data: each empty part of a split name, and the parents' b
   await expect(page.locator('.name-fields[data-name-key="full_name"]')).not.toHaveClass(/emp-part-missing/);
   await expect(page.locator("#f-father_birthplace").locator("xpath=..")).toHaveClass(/emp-is-missing/);
   // Folded sections still show their count.
-  await expect(page.locator("#emp-sec-parents .emp-sec-missing")).toHaveText("ناقص 4");
-  await expect(page.locator("#emp-sec-personal .emp-sec-missing")).toHaveText("ناقص 2");
+  await expect(page.locator("#emp-sec-parents .emp-sec-missing")).toHaveText("نقص 4");
+  await expect(page.locator("#emp-sec-personal .emp-sec-missing")).toHaveText("نقص 2");
   await expect(page.locator("#emp-sec-extra .emp-sec-missing")).toHaveCount(0);
   // Notes stay optional.
   await expect(page.locator("#f-notes").locator("xpath=..")).not.toHaveClass(/emp-is-missing/);
   await mother.locator('.name-part[data-part="grandfather"]').fill("جاسم");
   await mother.locator('.name-part[data-part="surname"]').fill("الربيعي");
-  await expect(page.locator('.emp-tab-count[data-count-for="basic"]')).toHaveText("ناقص 4");
+  await expect(page.locator('.emp-tab-count[data-count-for="basic"]')).toHaveText("نقص 4");
   await expect(mother).not.toHaveClass(/emp-part-missing/);
   await expect(page.locator("#emp-sec-personal .emp-sec-missing")).toHaveCount(0);
 });

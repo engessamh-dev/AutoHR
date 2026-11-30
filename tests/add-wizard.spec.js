@@ -491,7 +491,7 @@ test("a step shows ✓ only when all its fields are filled; visiting it is not e
   await steps.nth(5).click();
   // National: some fields only (front side) → a count, no ✓.
   await expect(steps.nth(0)).toHaveClass(/is-partial/);
-  await expect(steps.nth(0).locator("small")).toHaveText(/^ناقص \d+$/);
+  await expect(steps.nth(0).locator("small")).toHaveText(/^نقص \d+$/);
   await expect(steps.nth(0)).toHaveAttribute("title", /حقول فارغة: .*اسم الأم/);
   // Ministry: every field read → ✓.
   await expect(steps.nth(6)).toHaveClass(/is-done/);
