@@ -924,9 +924,15 @@ export async function renderDocuments(container, user, ctx) {
             return;
           }
           if (!(await confirmAction(`تأكيد رفع ${arCount(files.length, FILE_GEN)} للوثيقة؟`))) return;
-          for (const file of files) await uploadCurrentDocFile(docId, file);
+          // A file the user chose not to upload again (already stored) skips only that file.
+          let uploaded = 0;
+          for (const file of files) {
+            try { await uploadCurrentDocFile(docId, file); uploaded++; }
+            catch (error) { if (!error?.duplicateCancelled) throw error; }
+          }
           await refreshCurrentDocs();
-          showToast(`تم رفع ${arCount(files.length, FILE_GEN)}`);
+          if (uploaded) showToast(`تم رفع ${arCount(uploaded, FILE_GEN)}`);
+          else showToast("لم يُرفع أي ملف", "info");
           renderManager();
         } catch (err) { showToast(errorText(err, "خطأ"), "error"); }
       });
