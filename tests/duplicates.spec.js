@@ -52,6 +52,15 @@ test("a stored file names where it is; cancel uploads nothing, «رفعه على
   expect(await uploads(page)).toBe(1);
 });
 
+test("cancelling is the user's choice: its note is not shown as an error", async ({ page }) => {
+  await page.evaluate(async () => {
+    const utils = await import("/src/utils.js");
+    utils.showToast(utils.DUPLICATE_CANCELLED, "error");
+  });
+  await expect(page.locator("#toast")).toHaveClass(/border-autohr-green/);
+  await expect(page.locator("#toast")).not.toHaveClass(/border-autohr-red/);
+});
+
 test("the personal photo is not checked", async ({ page }) => {
   await page.evaluate(() => { window.duplicates["C:/photo.jpg"] = window.sample; });
   await page.evaluate(() => window.runUpload("uploadEmployeePhoto", [1, "C:/photo.jpg"]));

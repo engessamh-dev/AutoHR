@@ -59,17 +59,35 @@ pub fn backfill(conn: &Connection) -> usize {
         .unwrap_or_default();
     let root = storage_path(conn);
     let mut count = 0;
+    // Files are read outside any transaction; their hashes are then written a few hundred at a
+    // time in one short transaction each, not one commit (one disk flush) per file, so a first
+    // pass over thousands of attachments neither takes minutes nor keeps the database busy.
+    let mut pending: Vec<(String, String)> = Vec::new();
+    let flush = |pending: &mut Vec<(String, String)>| -> usize {
+        if pending.is_empty() { return 0; }
+        let written = (|| -> rusqlite::Result<usize> {
+            let tx = conn.unchecked_transaction()?;
+            let mut written = 0;
+            {
+                let mut insert = tx.prepare_cached("INSERT OR IGNORE INTO file_hashes(stored_path,sha256) VALUES(?1,?2)")?;
+                for (relative, sha) in pending.iter() { written += insert.execute(params![relative, sha])?; }
+            }
+            tx.commit()?;
+            Ok(written)
+        })().unwrap_or(0);
+        pending.clear();
+        written
+    };
     for relative in paths {
         if known.contains(&relative) { continue; }
         let Ok(safe) = crate::files::safe_relative_path(&relative) else { continue };
         let full = root.join(safe);
         if !full.is_file() { continue; }
         let Ok(sha) = crate::integrity::sha256_file(&full) else { continue };
-        if conn.execute(
-            "INSERT OR IGNORE INTO file_hashes(stored_path,sha256) VALUES(?1,?2)",
-            params![relative, sha],
-        ).is_ok() { count += 1; }
+        pending.push((relative, sha));
+        if pending.len() >= 500 { count += flush(&mut pending); }
     }
+    count += flush(&mut pending);
     conn.execute(
         "DELETE FROM file_hashes WHERE stored_path NOT IN (SELECT stored_path FROM document_metadata)
            AND stored_path NOT IN (SELECT original_path FROM document_metadata WHERE original_path IS NOT NULL)
