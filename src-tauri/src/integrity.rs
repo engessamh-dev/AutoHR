@@ -44,7 +44,8 @@ const KEY_FILE: &str = "integrity.key";
 const TAMPERED: &str = "tampered";
 /// Tables that are never row-sealed: SQLite's own, this module's, the audit log (chained instead)
 /// and the sign-in failure counters (changed on every failed sign-in, and harmless to reset).
-const UNSEALED_TABLES: &[&str] = &["activity_log", "login_failures"];
+// `file_hashes` is a cache rebuilt from the files themselves (the duplicate-upload warning), not data.
+const UNSEALED_TABLES: &[&str] = &["activity_log", "login_failures", "file_hashes"];
 
 // ── Key ──────────────────────────────────────────────────────────────────────
 
@@ -566,7 +567,7 @@ pub const TAMPERED_ACCOUNT_MESSAGE: &str =
 
 // ── Files ────────────────────────────────────────────────────────────────────
 
-fn sha256_file(path: &Path) -> std::io::Result<String> {
+pub(crate) fn sha256_file(path: &Path) -> std::io::Result<String> {
     let mut file = std::fs::File::open(path)?;
     let mut hasher = Sha256::new();
     std::io::copy(&mut file, &mut hasher)?;

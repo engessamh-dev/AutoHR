@@ -130,12 +130,14 @@ pub fn copy_validated_upload(conn: &Connection, source_path: &str, destination_d
         conn.execute("DELETE FROM document_metadata WHERE stored_path=?1", params![rel]).ok();
         return Err(error);
     }
+    crate::duplicates::remember(conn, &rel, &destination);
     if let Some((original, owner, meta)) = scanned_original {
         let original_rel = original_rel.expect("scanned uploads register their original path");
         let original_dest = storage_path(conn).join(&original_rel);
         let result = (|| -> AppResult<()> {
             copy_new_file(&original, &original_dest)?;
             crate::integrity::seal_file(conn, &original_rel, &original_dest)?;
+            crate::duplicates::remember(conn, &original_rel, &original_dest);
             conn.execute("UPDATE document_metadata SET original_name=?1, original_path=?2 WHERE stored_path=?3", params![meta.original_name, original_rel, rel])?;
             crate::scanner::audit_processing(conn, &owner, &rel)?;
             Ok(())
