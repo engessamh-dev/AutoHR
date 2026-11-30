@@ -81,6 +81,7 @@ export const ACTIONS = {
   UPDATE_AUTO_UPDATE_SETTING: A("إعداد التحديث التلقائي", "الإعدادات"),
   UPDATE_DOCUMENT_ALERT_SETTINGS: A("إعدادات تنبيهات المستمسكات", "الإعدادات"),
   MOVE_DATA_FOLDER: A("نقل مجلد البيانات", "الإعدادات"),
+  OPEN_EXISTING_DATA_FOLDER: A("فتح بيانات موجودة", "الإعدادات"),
   CHANGE_BACKUP_FOLDER: A("تغيير مجلد النسخ الاحتياطية", "الإعدادات"),
   APPROVE_DATA_INTEGRITY: A("اعتماد البيانات على هذا الجهاز", "الإعدادات"),
 
