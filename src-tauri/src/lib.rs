@@ -1,5 +1,5 @@
 // lib.rs — GCANS v2.0
-mod account; mod backup_store; mod db; mod names; mod services; mod files; mod scanner; mod paths; mod storage; mod ai_detect; mod secure; mod ocr; mod ocr_parse; mod health; mod errlog; mod integrity; mod notify; mod duplicates;
+mod account; mod backup_store; mod db; mod names; mod services; mod files; mod scanner; mod paths; mod storage; mod ai_detect; mod secure; mod ocr; mod ocr_parse; mod health; mod errlog; mod integrity; mod notify; mod duplicates; mod mailer;
 mod scanner_commands;
 #[cfg(debug_assertions)]
 mod devseed;
@@ -1168,6 +1168,45 @@ async fn cmd_open_existing_data_folder(window: Window, state: State<'_, DbState>
     let user = authorize(&conn, &sess, "backups.manage")?;
     set_auto_backup_settings(&conn, &user, &data)
 }
+#[tauri::command] fn cmd_get_email_alert_settings(state: State<DbState>, sess: State<SessionState>) -> Result<mailer::EmailAlertSettings, AppError> {
+    let conn = state.conn()?;
+    authorize(&conn, &sess, "settings.manage")?;
+    mailer::get_settings(&conn)
+}
+#[tauri::command] fn cmd_set_email_alert_settings(state: State<DbState>, sess: State<SessionState>, data: mailer::EmailAlertSettingsData) -> Result<mailer::EmailAlertSettings, AppError> {
+    let conn = state.conn()?;
+    let user = authorize(&conn, &sess, "settings.manage")?;
+    mailer::save_settings(&conn, &user, &data)
+}
+/// «إرسال بريد تجريبي» with the account on the form; on success it is saved and marked as tested.
+/// Sent from its own connection so the window never waits on the mail server.
+#[tauri::command]
+async fn cmd_send_test_email(state: State<'_, DbState>, sess: State<'_, SessionState>, data: mailer::EmailAlertSettingsData, to: String) -> Result<mailer::EmailAlertSettings, AppError> {
+    let user = { let conn = state.conn()?; authorize(&conn, &sess, "settings.manage")? };
+    tauri::async_runtime::spawn_blocking(move || {
+        let conn = db::open_existing().map_err(AppError::from)?;
+        mailer::send_test(&conn, &user, &data, &to)
+    })
+    .await
+    .map_err(|error| AppError::Other(error.to_string()))?
+}
+/// Emails the employees whose documents reached a reminder. The automatic check (any signed-in
+/// session) sends each reminder once; the manual one sends every time. Nothing while the option is off.
+#[tauri::command]
+async fn cmd_run_document_alert_emails(sess: State<'_, SessionState>, manual: Option<bool>) -> Result<mailer::EmailRunSummary, AppError> {
+    let Ok(user) = session_identity(&sess) else { return Ok(mailer::EmailRunSummary::default()) };
+    // «فحص وإرسال الآن» (settings.manage) sends every time; the automatic check once per reminder.
+    let manual = manual.unwrap_or(false);
+    if manual { session_user(&sess)?; }
+    tauri::async_runtime::spawn_blocking(move || {
+        if !db::db_path().is_file() { return Ok(mailer::EmailRunSummary::default()); }
+        let conn = db::open_existing().map_err(AppError::from)?;
+        let today = chrono::Local::now().date_naive();
+        if manual { mailer::run_manual(&conn, &user, today) } else { mailer::run(&conn, today) }
+    })
+    .await
+    .map_err(|error| AppError::Other(error.to_string()))?
+}
 #[tauri::command]
 async fn cmd_run_due_auto_backups(window: Window, sess: State<'_, SessionState>, in_session: Option<bool>) -> Result<Vec<String>, AppError> {
     // Only a signed-in session can trigger backups. Without one nothing could have changed
@@ -1766,6 +1805,7 @@ pub fn run() {
             cmd_run_health_check, cmd_save_health_report, cmd_get_integrity_status, cmd_approve_integrity, cmd_get_support_contact, cmd_open_support_link, cmd_log_client_error, cmd_show_notification, cmd_get_auto_update, cmd_set_auto_update,
             cmd_get_auto_backup_settings, cmd_set_auto_backup_settings,
             cmd_get_document_alert_rules, cmd_set_document_alert_rules,
+            cmd_get_email_alert_settings, cmd_set_email_alert_settings, cmd_send_test_email, cmd_run_document_alert_emails,
             cmd_run_due_auto_backups, cmd_exit_app,
             cmd_get_document_types, cmd_set_document_types,
             cmd_inspect_backup, cmd_list_backups, cmd_last_full_export, cmd_get_job_lists, cmd_set_job_lists,

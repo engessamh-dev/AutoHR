@@ -162,6 +162,15 @@ export const api = {
   // Expiry alert timing per document type (read: employees.view; save: settings.manage)
   getDocumentAlertRules: () => invoke("cmd_get_document_alert_rules"),
   setDocumentAlertRules: (rules) => invoke("cmd_set_document_alert_rules", { rules }),
+  // «التنبيه بالبريد» (settings.manage). The password is sent only when changed; it is never read back.
+  getEmailAlertSettings: () => invoke("cmd_get_email_alert_settings"),
+  setEmailAlertSettings: (data) => invoke("cmd_set_email_alert_settings", { data }),
+  // Sends a test message with the account on the form; on success it is saved and marked as tested
+  // (the option can be turned on only after that). Resolves to the saved settings.
+  sendTestEmail: (data, to) => invoke("cmd_send_test_email", { data, to }),
+  // Emails the employees whose documents reached a reminder; nothing when the option is off.
+  // Automatic: each reminder once. manual («فحص وإرسال الآن», settings.manage): every time it is pressed.
+  runDocumentAlertEmails: (manual = false) => invoke("cmd_run_document_alert_emails", { manual }),
   getAutoBackupSettings: () => invoke("cmd_get_auto_backup_settings"),
   setAutoBackupSettings: (data) => invoke("cmd_set_auto_backup_settings", { data }),
   // inSession: the quiet check while someone works (waits for the chosen interval); otherwise sign-out/close.

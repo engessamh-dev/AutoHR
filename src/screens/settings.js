@@ -12,6 +12,7 @@ import { renderSupport } from "./support.js";
 import { renderAbout } from "./about.js";
 import { renderUsers } from "./users.js";
 import { renderAlertSettings } from "./alert-settings.js";
+import { renderEmailAlertSettings } from "./email-alert-settings.js";
 
 let activeSettingsTab = null;
 // The section open in each tab's inner list, kept while the screen re-renders.
@@ -671,9 +672,17 @@ export async function renderSettings(container, user, ctx) {
     if (id === "alerts" && !alertsRendered) {
       alertsRendered = true;
       const panel = container.querySelector('[data-settings-panel="alerts"]');
-      renderAlertSettings(panel).catch(err => {
-        panel.innerHTML = `<div class="card text-sm text-gray-400" dir="auto">${escHtml(errorText(err))}</div>`;
-      });
+      // Two sections: the reminder days, and sending them to the employees by email.
+      panel.innerHTML = `<div data-sub="timing" data-sub-label="مواعيد التنبيه"></div>
+        <div data-sub="email" data-sub-label="التنبيه بالبريد"></div>`;
+      const failed = host => err => {
+        host.innerHTML = `<div class="card text-sm text-gray-400" dir="auto">${escHtml(errorText(err))}</div>`;
+      };
+      const timing = panel.querySelector('[data-sub="timing"]');
+      const email = panel.querySelector('[data-sub="email"]');
+      renderAlertSettings(timing).catch(failed(timing));
+      renderEmailAlertSettings(email).catch(failed(email));
+      mountSubnav(panel, "alerts");
     }
     activeSettingsTab = id;
     if (id === "users" && !usersRendered) {
