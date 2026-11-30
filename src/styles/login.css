@@ -86,8 +86,9 @@
 .login-hit-eye{display:flex;align-items:center;justify-content:center;color:#7f93b8;border-radius:50%;width:calc(30 * var(--s));height:calc(30 * var(--s))}
 .login-hit-eye:hover{color:#fff;background:rgba(255,255,255,.08)}
 .login-hit-eye[aria-pressed="true"]{color:var(--gold);background:rgba(255,201,74,.12)}
+/* In the RTL column, flex-start is the right (start) side, under the field labels. */
 .login-hit-forgot{
-  align-self:flex-end;margin:calc(8 * var(--s)) 0 calc(14 * var(--s));padding:calc(2 * var(--s)) calc(4 * var(--s));
+  align-self:flex-start;margin:calc(8 * var(--s)) 0 calc(14 * var(--s));padding:calc(2 * var(--s)) calc(4 * var(--s));
   color:var(--gold);font-size:calc(13 * var(--s));font-weight:700;border-radius:calc(4 * var(--s));
 }
 .login-hit-forgot:hover{text-decoration:underline}
