@@ -435,14 +435,15 @@ function openWizard({ user, employees, onCreated, resume = null }) {
     }
     // Only the documents: the family's cards stay with the record's own family list.
     const failed = [];
+    const skipped = [];
     // The photo goes in only where the record has none: an existing photo is not replaced here.
     for (const upload of pendingUploads(twin.id, [], []).filter(u => u.image !== state.photo || !twin.photo_path)) {
-      try { await upload.task(); upload.image.uploaded = true; } catch { failed.push(upload.label); }
+      try { await upload.task(); upload.image.uploaded = true; } catch (error) { noteUploadFailure(upload, error, failed, skipped); }
     }
     state.saving = false;
     state.employee = saved;
     dropDraft();
-    showToast(failed.length ? `أُضيفت المستمسكات إلى ملف ${twin.full_name ?? ""}، لكن تعذّر رفع: ${failed.join("، ")}` : `أُضيفت المستمسكات إلى ملف ${twin.full_name ?? ""}`, failed.length ? "error" : "info");
+    showToast(failed.length ? `أُضيفت المستمسكات إلى ملف ${twin.full_name ?? ""}، لكن تعذّر رفع: ${failed.join("، ")}` : `أُضيفت المستمسكات إلى ملف ${twin.full_name ?? ""}${skippedNote(skipped)}`, failed.length ? "error" : "info");
     close(false);
   }
 
@@ -1289,6 +1290,16 @@ function openWizard({ user, employees, onCreated, resume = null }) {
     return { data, spouses, family };
   }
 
+  /**
+   * A failed upload is tried again at the next «حفظ». A file the user chose not to upload again
+   * (the duplicate warning's «إلغاء الرفع») is their answer, not a failure: it is not asked again.
+   */
+  function noteUploadFailure(upload, error, failed, skipped) {
+    if (error?.duplicateCancelled) { upload.image.uploaded = true; skipped.push(upload.label); }
+    else failed.push(upload.label);
+  }
+  const skippedNote = skipped => skipped.length ? ` لم يُرفع (موجود سابقاً): ${skipped.join("، ")}.` : "";
+
   /** Images not uploaded yet, with how to upload each, once the employee exists. */
   function pendingUploads(id, spouses, family) {
     const out = [];
@@ -1349,8 +1360,9 @@ function openWizard({ user, employees, onCreated, resume = null }) {
     state.savedData = JSON.stringify(data);
     // The pictures go in with the usual upload commands, now that the employee exists.
     const failed = [];
+    const skipped = [];
     for (const upload of pendingUploads(state.employee.id, spouses, family)) {
-      try { await upload.task(); upload.image.uploaded = true; } catch { failed.push(upload.label); }
+      try { await upload.task(); upload.image.uploaded = true; } catch (error) { noteUploadFailure(upload, error, failed, skipped); }
     }
     dropDraft();
     state.saving = false;
@@ -1358,8 +1370,8 @@ function openWizard({ user, employees, onCreated, resume = null }) {
     const missing = missingDocs();
     const what = first ? "حُفظ الموظف" : "حُفظت التعديلات";
     if (failed.length) showToast(`${what}، لكن تعذّر رفع: ${failed.join("، ")}. اضغط «حفظ» مرة أخرى أو ارفعها من تبويب «المستمسكات».`, "error");
-    else if (missing.length) showToast(`${what}. لم تُرفع بعد: ${missing.join("، ")}. أضفها الآن هنا أو لاحقًا من تبويب «المستمسكات».`);
-    else showToast(`${what} ومستمسكاته`);
+    else if (missing.length) showToast(`${what}. لم تُرفع بعد: ${missing.join("، ")}. أضفها الآن هنا أو لاحقًا من تبويب «المستمسكات».${skippedNote(skipped)}`);
+    else showToast(`${what} ومستمسكاته${skippedNote(skipped)}`);
     return true;
   }
 

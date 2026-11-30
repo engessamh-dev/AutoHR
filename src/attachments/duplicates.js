@@ -2,9 +2,9 @@
 // attachment with the same content (SHA-256, see duplicates.rs) and names where it is. The user
 // chooses to upload it anyway (a separate copy, as before) or to cancel.
 import { invoke } from "../error-log.js";
-import { chooseAction, formatDate } from "../utils.js";
+import { chooseAction, formatDate, DUPLICATE_CANCELLED } from "../utils.js";
 
-export const DUPLICATE_CANCELLED = "أُلغي رفع الملف لأنه مرفوع سابقاً";
+export { DUPLICATE_CANCELLED };
 
 /** SQLite keeps `created_at` in UTC: the local calendar date of the upload. */
 function uploadedOn(text) {

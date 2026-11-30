@@ -170,6 +170,11 @@ fn authorize(conn: &Connection, sess: &State<SessionState>, permission: &str) ->
 }
 
 fn xml_escape(value: &str) -> String {
+    // Control characters (a vertical tab pasted from Word, a stray NUL from a scan's text) are not
+    // allowed in XML at all: one of them makes Word and Excel refuse the whole file as damaged.
+    let value: String = value.chars()
+        .filter(|&c| matches!(c, '\t' | '\n' | '\r') || (c >= ' ' && !matches!(c, '\u{FFFE}' | '\u{FFFF}')))
+        .collect();
     value
         .replace('&', "&amp;")
         .replace('<', "&lt;")
@@ -1919,6 +1924,17 @@ mod report_export_tests {
         assert_eq!(document.matches("<w:tbl>").count(), 1);
         assert!(!document.contains("<w:drawing"));
         assert!(build_report_docx(&[], &[]).is_err());
+    }
+
+    #[test]
+    fn report_files_drop_characters_that_xml_does_not_allow() {
+        let text = "سيف\u{0B}ناظم\u{0}\u{1F} & 07700000001";
+        assert_eq!(xml_escape(text), "سيفناظم &amp; 07700000001");
+        let bytes = build_report_docx(&["الاسم".to_string()], &[vec![text.to_string()]]).unwrap();
+        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+        let mut document = String::new();
+        archive.by_name("word/document.xml").unwrap().read_to_string(&mut document).unwrap();
+        assert!(!document.chars().any(|c| c < ' ' && !matches!(c, '\t' | '\n' | '\r')));
     }
 
     #[test]
