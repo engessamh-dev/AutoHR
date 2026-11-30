@@ -80,7 +80,11 @@ export const ACTIONS = {
   UPDATE_SCANNER_SETTINGS: A("إعدادات قص المرفقات", "الإعدادات"),
   UPDATE_AUTO_UPDATE_SETTING: A("إعداد التحديث التلقائي", "الإعدادات"),
   UPDATE_DOCUMENT_ALERT_SETTINGS: A("إعدادات تنبيهات المستمسكات", "الإعدادات"),
+  UPDATE_EMAIL_ALERT_SETTINGS: A("إعدادات التنبيه بالبريد", "الإعدادات"),
+  SEND_TEST_EMAIL: A("إرسال بريد تجريبي", "الإعدادات"),
+  SEND_DOCUMENT_EXPIRY_EMAIL: A("بريد تنبيه انتهاء مستمسك", "مستمسكات الموظف"),
   MOVE_DATA_FOLDER: A("نقل مجلد البيانات", "الإعدادات"),
+  OPEN_EXISTING_DATA_FOLDER: A("فتح مجلد بيانات موجود", "الإعدادات"),
   CHANGE_BACKUP_FOLDER: A("تغيير مجلد النسخ الاحتياطية", "الإعدادات"),
   APPROVE_DATA_INTEGRITY: A("اعتماد البيانات على هذا الجهاز", "الإعدادات"),
 

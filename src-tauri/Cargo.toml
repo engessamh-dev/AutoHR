@@ -52,6 +52,9 @@ tauri-plugin-updater = "2"
 reqwest = { version = "0.13", default-features = false, features = ["json"] }
 # The TLS crypto the updater installs; set up here too when the notes are read first.
 rustls = { version = "0.23", default-features = false, features = ["ring"] }
+# «التنبيه بالبريد»: emails employees whose documents near expiry (mailer.rs). SMTP over rustls
+# with the Windows certificate store (company mail servers with their own certificate work too).
+lettre = { version = "0.11", default-features = false, features = ["smtp-transport", "builder", "hostname", "rustls", "ring", "rustls-platform-verifier"] }
 # Pure-Rust QR decoder: the electronic ration card carries its number in a QR code (ocr.rs).
 rqrr = { version = "0.11.0", default-features = false }
 

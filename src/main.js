@@ -363,13 +363,23 @@ async function notifyDocumentAlerts() {
   } catch (_) { /* document alert notifications are non-fatal */ }
 }
 
+/**
+ * «التنبيه بالبريد» (الإعدادات ← تنبيهات المستمسكات): emails the employees whose documents reached
+ * their first reminder, once per expiry date. The backend does nothing while the option is off,
+ * and a failure (no internet) is retried at the next check and shown in the settings.
+ */
+async function sendDocumentAlertEmails() {
+  try { await api.runDocumentAlertEmails(); } catch (_) { /* non-fatal; the reason is kept in the settings */ }
+}
+
 // While someone is signed in, pending reminders (Windows refused or failed) are tried again.
 const DOCUMENT_ALERT_CHECK_MS = 15 * 60 * 1000;
 let documentAlertTimer = null;
 let documentAlertCheck = null;
 function checkDocumentAlerts() {
   if (!currentUser || documentAlertCheck) return documentAlertCheck;
-  documentAlertCheck = notifyDocumentAlerts().finally(() => { documentAlertCheck = null; });
+  documentAlertCheck = Promise.all([notifyDocumentAlerts(), sendDocumentAlertEmails()])
+    .finally(() => { documentAlertCheck = null; });
   return documentAlertCheck;
 }
 function startDocumentAlertChecks() {
