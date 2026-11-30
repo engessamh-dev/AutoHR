@@ -38,6 +38,7 @@ function summaryHtml(summary) {
   if (!summary.ran) return `<p class="settings-status-line">التنبيه بالبريد متوقف أو حساب البريد غير مكتمل، فلم يُرسل شيء.</p>`;
   const lines = [];
   lines.push(summary.sent ? `أُرسلت ${arCount(summary.sent, MESSAGE)}.` : "لا توجد مستمسكات بلغت موعد تنبيه الآن.");
+  if (summary.remaining) lines.push(`لم تُرسل ${arCount(summary.remaining, MESSAGE)} الآن بسبب حد الإرسال (50 رسالة في كل فحص و400 في اليوم حتى لا يوقف مزوّد البريد الحساب)، وتُرسل التنبيهات المتبقية تلقائياً في الفحوص القادمة.`);
   if (summary.error) lines.push(`<span class="text-red-400">${escHtml(summary.error)}</span>`);
   const skipped = summary.skipped_no_email ?? [];
   return `

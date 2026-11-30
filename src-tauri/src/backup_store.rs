@@ -158,6 +158,90 @@ fn put_blob(key: &StoreKey, store: &Path, sha256: &str, plain: &[u8]) -> AppResu
     Ok(true)
 }
 
+/// True when the store has a file of the right size for this attachment. A cheap check for
+/// attachments a recent backup already stored and read back; `blob_intact` reads and decrypts.
+fn blob_present(store: &Path, sha256: &str, size: u64) -> bool {
+    std::fs::metadata(blob_path(store, sha256)).is_ok_and(|meta| meta.is_file() && meta.len() == size + BLOB_OVERHEAD)
+}
+
+// ── Index of attachments already stored ─────────────────────────────────────
+//
+// Reading, hashing and decrypting every attachment at every backup made a backup of a data folder
+// with a few GB of attachments take minutes, even when one file had changed. The index remembers,
+// for each attachment, its size, its modification time and the SHA-256 it had when a backup last
+// read it. A file with the same size and time is not read again: its stored copy is only checked
+// for presence and size. New or changed files are read, stored and verified as before. Once a week
+// (and whenever the index is missing or unreadable) every file is read and every stored copy is
+// decrypted and checked in full, as every backup did before.
+
+/// How long the quick check may be used before the next backup reads and checks everything.
+const FULL_CHECK_EVERY: chrono::Duration = chrono::Duration::days(7);
+const INDEX_AAD: &[u8] = b"store-index";
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct StoreIndex {
+    /// When a backup last read every attachment and checked every stored copy.
+    full_check_at: Option<String>,
+    /// Data path («Data/…») → (size, modified time in ns since 1970, SHA-256).
+    files: std::collections::HashMap<String, (u64, u128, String)>,
+}
+
+impl StoreIndex {
+    fn path(backup_root: &Path, key: &StoreKey) -> PathBuf {
+        // Beside the store's folder, not inside it: the store cleanup removes unknown files there.
+        backup_root.join(STORE_DIR).join(format!("{}.index", key.id))
+    }
+
+    fn load(backup_root: &Path, key: &StoreKey) -> Self {
+        let read = || -> Option<Self> {
+            let bytes = std::fs::read(Self::path(backup_root, key)).ok()?;
+            if bytes.len() < 12 { return None; }
+            let plain = key.cipher().decrypt(Nonce::from_slice(&bytes[..12]), Payload { msg: &bytes[12..], aad: INDEX_AAD }).ok()?;
+            serde_json::from_slice(&plain).ok()
+        };
+        read().unwrap_or_default()
+    }
+
+    fn save(&self, backup_root: &Path, key: &StoreKey) -> AppResult<()> {
+        let mut nonce = [0u8; 12];
+        OsRng.fill_bytes(&mut nonce);
+        let sealed = key.cipher()
+            .encrypt(Nonce::from_slice(&nonce), Payload { msg: &serde_json::to_vec(self).map_err(other)?, aad: INDEX_AAD })
+            .map_err(other)?;
+        let path = Self::path(backup_root, key);
+        let mut pending = tempfile::NamedTempFile::new_in(path.parent().expect("parent")).map_err(other)?;
+        pending.write_all(&nonce).map_err(other)?;
+        pending.write_all(&sealed).map_err(other)?;
+        pending.as_file().sync_all().map_err(other)?;
+        pending.persist(&path).map_err(other)?;
+        Ok(())
+    }
+
+    /// The quick check may be used: a full check happened within the last week.
+    fn fresh(&self) -> bool {
+        self.full_check_at.as_deref()
+            .and_then(|at| chrono::DateTime::parse_from_rfc3339(at).ok())
+            .is_some_and(|at| chrono::Local::now().signed_duration_since(at) < FULL_CHECK_EVERY)
+    }
+}
+
+/// Makes the next backup the weekly full check.
+#[cfg(test)]
+pub(crate) fn age_store_index_for_tests(conn: &Connection) {
+    let key = store_key(conn).unwrap();
+    let root = crate::paths::backup_root();
+    let mut index = StoreIndex::load(&root, &key);
+    index.full_check_at = Some((chrono::Local::now() - chrono::Duration::days(8)).to_rfc3339());
+    index.save(&root, &key).unwrap();
+}
+
+/// Size and modification time (ns since 1970) of an attachment, or None when unknown.
+fn file_stamp(path: &Path) -> Option<(u64, u128)> {
+    let meta = std::fs::metadata(path).ok()?;
+    let modified = meta.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_nanos();
+    Some((meta.len(), modified))
+}
+
 // ── Backup files (format 3) ─────────────────────────────────────────────────
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -202,12 +286,34 @@ pub(crate) fn create_snapshot(
     sources.sort();
     let total = sources.len().max(1);
     let mut files = Vec::with_capacity(sources.len());
-    for (index, (archive_path, source)) in sources.into_iter().enumerate() {
-        progress(backup_progress(12 + (index * 68 / total) as u8, "جاري حفظ المرفقات الجديدة في مخزن النسخ..."));
+    // Attachments unchanged since an earlier backup stored and checked them are not read again
+    // (see StoreIndex). Once a week, or without an index, everything is read and checked.
+    let previous = StoreIndex::load(&backup_root, &key);
+    let quick = previous.fresh();
+    let mut index = StoreIndex { full_check_at: previous.full_check_at.clone().filter(|_| quick), ..Default::default() };
+    // The stored copies checked in full during this backup (read back, decrypted and hashed).
+    let mut checked: HashSet<String> = HashSet::new();
+    for (position, (archive_path, source)) in sources.into_iter().enumerate() {
+        progress(backup_progress(12 + (position * 68 / total) as u8, "جاري حفظ المرفقات الجديدة في مخزن النسخ..."));
+        let stamp = file_stamp(&source);
+        if quick {
+            if let (Some(stamp), Some((size, modified, sha256))) = (stamp, previous.files.get(&archive_path)) {
+                if (stamp.0, stamp.1) == (*size, *modified) && blob_present(&store, sha256, *size) {
+                    index.files.insert(archive_path.clone(), (*size, *modified, sha256.clone()));
+                    files.push(BackupManifestFile { path: archive_path, size: *size, sha256: sha256.clone() });
+                    continue;
+                }
+            }
+        }
         // Read once: the hash and the stored copy always describe the same bytes.
         let bytes = std::fs::read(&source).map_err(other)?;
         let sha256 = sha256_hex(&bytes);
         put_blob(&key, &store, &sha256, &bytes)?;
+        checked.insert(sha256.clone());
+        // The time is taken before the read: a file changed while it was read is read again next time.
+        if let Some((size, modified)) = stamp.filter(|(size, _)| *size == bytes.len() as u64) {
+            index.files.insert(archive_path.clone(), (size, modified, sha256.clone()));
+        }
         files.push(BackupManifestFile { path: archive_path, size: bytes.len() as u64, sha256 });
     }
 
@@ -235,7 +341,9 @@ pub(crate) fn create_snapshot(
     pending.write_all(&encrypted).map_err(other)?;
     pending.as_file().sync_all().map_err(other)?;
     progress(backup_progress(90, "جاري التحقق من النسخة وتجربة الاستعادة المؤقتة..."));
-    verify_snapshot_file(pending.path(), password)?;
+    // A stored copy checked in full above, or by an earlier backup within the week, is checked
+    // here for presence and size; on the weekly full check every copy is decrypted again.
+    verify_snapshot(pending.path(), password, &|sha256| !quick || checked.contains(sha256))?;
     if replace {
         pending.persist(path).map_err(other)?;
     } else {
@@ -244,6 +352,11 @@ pub(crate) fn create_snapshot(
     let count = |sql: &str| conn.query_row(sql, [], |row| row.get::<_, i64>(0)).ok();
     let counts = (count("SELECT COUNT(*) FROM employees"), count("SELECT COUNT(*) FROM general_docs"));
     write_refs(&key, path, snapshot.files.iter().map(|file| file.sha256.as_str()), counts)?;
+    if !quick { index.full_check_at = Some(chrono::Local::now().to_rfc3339()); }
+    // Only a speed-up: a backup that could not save it is still complete.
+    if let Err(error) = index.save(&backup_root, &key) {
+        crate::errlog::record_backend("backup", &format!("store index: {error}"));
+    }
     progress(backup_progress(100, "اكتملت النسخة الاحتياطية والتحقق منها"));
     Ok(())
 }
@@ -304,6 +417,12 @@ thread_local! { pub(crate) static FAIL_SNAPSHOT_VERIFY: std::cell::Cell<bool> = 
 /// restore), and that every attachment it lists is in the store intact (decrypted and checked
 /// against its SHA-256, not only its size).
 pub(crate) fn verify_snapshot_file(path: &Path, password: &str) -> AppResult<()> {
+    verify_snapshot(path, password, &|_| true)
+}
+
+/// `verify_snapshot_file`, where `decrypt(sha256)` says whether that stored copy is decrypted and
+/// hashed again; the others are checked for presence and size only.
+fn verify_snapshot(path: &Path, password: &str, decrypt: &dyn Fn(&str) -> bool) -> AppResult<()> {
     #[cfg(test)]
     if FAIL_SNAPSHOT_VERIFY.with(|fail| fail.get()) {
         return Err(AppError::Validation("تعذر التحقق من النسخة الاحتياطية الجديدة".into()));
@@ -324,7 +443,8 @@ pub(crate) fn verify_snapshot_file(path: &Path, password: &str) -> AppResult<()>
         if !blob_path(&store, &file.sha256).is_file() {
             return Err(AppError::Validation(format!("مخزن المرفقات ينقصه ملف: {}", file.path)));
         }
-        if !blob_intact(&key, &store, &file.sha256, file.size) {
+        let intact = if decrypt(&file.sha256) { blob_intact(&key, &store, &file.sha256, file.size) } else { blob_present(&store, &file.sha256, file.size) };
+        if !intact {
             return Err(AppError::Validation(format!("ملف تالف في مخزن المرفقات: {}", file.path)));
         }
     }
@@ -945,5 +1065,82 @@ mod tests {
         let mut out = Vec::new();
         decrypt_stream(empty.as_slice(), &mut out, "Backup-2026!").unwrap();
         assert!(out.is_empty());
+    }
+
+    /// A data folder with one employee attachment; returns (temp dir, connection, attachment path).
+    fn data_with_attachment() -> (tempfile::TempDir, Connection, PathBuf) {
+        let dir = tempfile::tempdir().unwrap();
+        services::TEST_APP_DATA_ROOT.with(|v| *v.borrow_mut() = Some(dir.path().join("appdata")));
+        crate::paths::set_current(None);
+        let conn = crate::storage::complete_setup(&dir.path().join("data"), &dir.path().join("backups"), false).unwrap();
+        conn.execute("UPDATE users SET must_change_password=0 WHERE username='sysadmin'", []).unwrap();
+        conn.execute("INSERT INTO employees(id,full_name) VALUES(1,'موظف')", []).unwrap();
+        let source = dir.path().join("card.pdf");
+        std::fs::write(&source, b"%PDF-1.7 the original card").unwrap();
+        let relative = crate::files::upload_attachment(&conn, 1, source.to_str().unwrap()).unwrap();
+        let stored = services::storage_path(&conn).join(relative);
+        (dir, conn, stored)
+    }
+
+    fn manifest_sha(path: &str) -> String {
+        let (snapshot, _) = read_snapshot(Path::new(path), "Backup-Pass-2026").unwrap();
+        assert_eq!(snapshot.files.len(), 1);
+        snapshot.files[0].sha256.clone()
+    }
+
+    /// Changes a stored attachment's bytes, keeping its size and modification time.
+    fn change_in_place(path: &Path, bytes: &[u8]) {
+        let modified = std::fs::metadata(path).unwrap().modified().unwrap();
+        std::fs::write(path, bytes).unwrap();
+        std::fs::File::options().write(true).open(path).unwrap().set_modified(modified).unwrap();
+    }
+
+    #[test]
+    fn a_later_backup_does_not_read_unchanged_attachments_again_but_the_weekly_one_does() {
+        let (dir, conn, stored) = data_with_attachment();
+        let first = services::create_backup_with_progress(&conn, "sysadmin", "Backup-Pass-2026", |_| {}).unwrap();
+        let original = manifest_sha(&first);
+        let index_path = StoreIndex::path(&crate::paths::backup_root(), &store_key(&conn).unwrap());
+        assert!(index_path.is_file(), "the first backup saves the index");
+
+        // Same size and time: within the week the file is taken from the index, not read.
+        change_in_place(&stored, b"%PDF-1.7 the changed card!");
+        let second = services::create_backup_with_progress(&conn, "sysadmin", "Backup-Pass-2026", |_| {}).unwrap();
+        assert_eq!(manifest_sha(&second), original);
+
+        // A week later every file is read again: the change is found and stored.
+        let key = store_key(&conn).unwrap();
+        age_store_index_for_tests(&conn);
+        let third = services::create_backup_with_progress(&conn, "sysadmin", "Backup-Pass-2026", |_| {}).unwrap();
+        assert_eq!(manifest_sha(&third), sha256_hex(b"%PDF-1.7 the changed card!"));
+        assert!(StoreIndex::load(&crate::paths::backup_root(), &key).fresh());
+        verify_snapshot_file(Path::new(&third), "Backup-Pass-2026").unwrap();
+        drop(dir);
+    }
+
+    #[test]
+    fn a_changed_or_missing_stored_copy_is_read_and_stored_again() {
+        let (dir, conn, stored) = data_with_attachment();
+        services::create_backup_with_progress(&conn, "sysadmin", "Backup-Pass-2026", |_| {}).unwrap();
+        let key = store_key(&conn).unwrap();
+        let store = store_root(&crate::paths::backup_root(), &key.id);
+
+        // A file edited (new time): read again.
+        std::fs::write(&stored, b"%PDF-1.7 a new version of the card").unwrap();
+        let second = services::create_backup_with_progress(&conn, "sysadmin", "Backup-Pass-2026", |_| {}).unwrap();
+        let sha = manifest_sha(&second);
+        assert_eq!(sha, sha256_hex(b"%PDF-1.7 a new version of the card"));
+
+        // Its stored copy deleted from the store: stored again although the file did not change.
+        std::fs::remove_file(blob_path(&store, &sha)).unwrap();
+        let third = services::create_backup_with_progress(&conn, "sysadmin", "Backup-Pass-2026", |_| {}).unwrap();
+        assert!(blob_intact(&key, &store, &sha, std::fs::metadata(&stored).unwrap().len()));
+        verify_snapshot_file(Path::new(&third), "Backup-Pass-2026").unwrap();
+
+        // No index (lost or unreadable): a full backup, as before.
+        std::fs::remove_file(StoreIndex::path(&crate::paths::backup_root(), &key)).unwrap();
+        services::create_backup_with_progress(&conn, "sysadmin", "Backup-Pass-2026", |_| {}).unwrap();
+        assert!(StoreIndex::load(&crate::paths::backup_root(), &key).fresh());
+        drop(dir);
     }
 }
