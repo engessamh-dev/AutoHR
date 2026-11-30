@@ -101,6 +101,13 @@ test("wrong passwords warn before the pause, and the pause blocks only that name
   await expect(page.locator(".login-hit-submit")).toBeDisabled();
 });
 
+test("«نسيت كلمة المرور؟» sits on the right, under the password field", async ({ page }) => {
+  await start(page, ready);
+  const link = await page.locator(".login-hit-forgot").boundingBox();
+  const field = await page.locator(".login-box-password").boundingBox();
+  expect(Math.abs((link.x + link.width) - (field.x + field.width))).toBeLessThanOrEqual(2);
+});
+
 test("forgot password: the recovery code sets a new password and gives a new code", async ({ page }) => {
   await start(page, ready);
   await page.click(".login-hit-forgot");
