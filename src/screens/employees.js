@@ -13,6 +13,7 @@ import { openNameReview } from "./name-review.js";
 import { employeeNameFields, recordNameFields, bindNameFields, readNameFields, readNameGroup, applyNames, joinNameParts, ARABIC_PARTS } from "./name-fields.js";
 import { readDocumentFields } from "./id-reader.js";
 import { openAddEmployee } from "./add-wizard.js";
+import { pdfPagesAsImages, waitForImages } from "../pdf-pages.js";
 import { alertWindowDays, loadAlertRules, documentStatus, buildDocumentAlerts } from "./document-alerts.js";
 
 let _employees = [];
@@ -1052,7 +1053,6 @@ const printableDocumentDefinitions = [
   {
     id: "photo",
     title: "الصورة الشخصية",
-    render: emp => printablePersonalPhoto(emp),
   },
   {
     id: "national",
@@ -1074,12 +1074,10 @@ const printableDocumentDefinitions = [
   {
     id: "family-national-cards",
     title: "البطاقة الوطنية لأفراد الأسرة",
-    render: emp => printableFamilyNationalCards(emp),
   },
   {
     id: "spouse-national-cards",
     title: "البطاقة الوطنية للزوجات",
-    render: emp => printableSpouseNationalCards(emp),
   },
   {
     id: "passport",
@@ -1143,29 +1141,121 @@ const printableDocumentDefinitions = [
   },
 ];
 
-function printableAttachment(label, path, fullPath) {
-  if (!path || !fullPath) {
-    return "";
-  }
-  const name = path.split(/[/\\]/).pop();
-  const extension = name?.split(".").pop()?.toLowerCase();
-  const assetUrl = convertFileSrc(fullPath);
-  const content = ["jpg", "jpeg", "png", "webp"].includes(extension)
-    ? `<img data-scan-path="${escHtml(path)}" src="${escHtml(assetUrl)}" alt="${escHtml(label)}" />`
-    : extension === "pdf"
-      ? `<object data="${escHtml(assetUrl)}" type="application/pdf"></object>`
-      : "";
-  return content ? `<div class="print-attachment">${content}</div>` : "";
+const PRINT_IMAGE_EXTENSIONS = ["jpg", "jpeg", "png", "webp"];
+/** PDF attachments drawn as page images, by full path: an array of data URLs, or an Error. */
+const _printPdfPages = new Map();
+
+function printFileExtension(path) {
+  return String(path ?? "").split(/[/\\]/).pop()?.split(".").pop()?.toLowerCase() ?? "";
 }
 
-function printablePersonalPhoto(emp) {
-  if (!emp?.photo_full_path) return "";
-  const assetUrl = convertFileSrc(emp.photo_full_path);
-  return `<section class="print-document print-photo-document" data-print-section="photo">
-    <div class="print-photo-wrap">
-      <img src="${escHtml(assetUrl)}" alt="الصورة الشخصية" />
-    </div>
-  </section>`;
+function printSides(record, prefix) {
+  return [
+    { label: "الوجه الأمامي", path: record?.[`${prefix}_front_path`], fullPath: record?.[`${prefix}_front_full_path`] },
+    { label: "الوجه الخلفي", path: record?.[`${prefix}_back_path`], fullPath: record?.[`${prefix}_back_full_path`] },
+  ].filter(item => item.path && item.fullPath);
+}
+
+/**
+ * What one checklist entry prints: one or more groups, each with a caption that names the
+ * document and whose it is (so a loose sheet can still be matched), and its attachments.
+ */
+function printGroups(definition, emp) {
+  const owner = emp?.full_name ?? "";
+  const title = printableDefinitionTitle(definition, emp);
+  if (definition.id === "photo") {
+    return emp?.photo_full_path
+      ? [{ id: "photo", caption: `${title} · ${owner}`, photo: true, attachments: [{ label: title, path: emp.photo_path ?? "photo.jpg", fullPath: emp.photo_full_path }] }]
+      : [];
+  }
+  if (definition.id === "family-national-cards") {
+    return parseFamilyMembers(emp).map((member, index) => ({
+      id: `family-national-card-${index}`,
+      caption: `البطاقة الوطنية: ${member?.name || `فرد ${index + 1}`}${member?.relation ? ` (${member.relation})` : ""} · الموظف: ${owner}`,
+      attachments: printSides(member, "national_card"),
+    })).filter(group => group.attachments.length);
+  }
+  if (definition.id === "spouse-national-cards") {
+    const config = spouseSectionConfig(emp);
+    if (!config) return [];
+    return spouseListFromEmployee(emp).map((spouse, index) => ({
+      id: `spouse-national-card-${index}`,
+      caption: `البطاقة الوطنية: ${spouse?.name || `${config.itemLabel} ${index + 1}`} (${config.itemLabel}) · الموظف: ${owner}`,
+      attachments: printSides(spouse, "national_card"),
+    })).filter(group => group.attachments.length);
+  }
+  let attachments = [];
+  if (definition.attachmentList) {
+    let paths = [];
+    try { paths = JSON.parse(emp?.[definition.attachmentList[0]] ?? "[]"); } catch {}
+    const fullPaths = emp?.[definition.attachmentList[1]] ?? [];
+    attachments = paths.map((path, index) => ({ label: `${title} ${paths.length > 1 ? index + 1 : ""}`.trim(), path, fullPath: fullPaths[index] }))
+      .filter(item => item.path && item.fullPath);
+  } else {
+    attachments = (definition.attachments ?? []).map(([label, pathKey, fullPathKey]) => ({ label: `${title} - ${label}`, path: emp?.[pathKey], fullPath: emp?.[fullPathKey] }))
+      .filter(item => item.path && item.fullPath);
+  }
+  // A passport or ration-card copy is usually a whole scanned page: one wide column, not half the sheet.
+  return attachments.length ? [{ id: definition.id, caption: `${title} · ${owner}`, single: Boolean(definition.attachmentList), attachments }] : [];
+}
+
+function printPlaceholder(text) {
+  return `<div class="print-attachment print-missing">${escHtml(text)}</div>`;
+}
+
+function printableAttachment({ label, path, fullPath }) {
+  const extension = printFileExtension(path);
+  if (PRINT_IMAGE_EXTENSIONS.includes(extension)) {
+    return `<div class="print-attachment"><img data-scan-path="${escHtml(path)}" src="${escHtml(convertFileSrc(fullPath))}" alt="${escHtml(label)}" /></div>`;
+  }
+  if (extension === "pdf") {
+    const pages = _printPdfPages.get(fullPath);
+    if (Array.isArray(pages)) {
+      return pages.map((src, index) => `<div class="print-attachment"><img src="${src}" alt="${escHtml(pages.length > 1 ? `${label} - صفحة ${index + 1}` : label)}" /></div>`).join("");
+    }
+    return printPlaceholder(pages ? `${label}: تعذّرت قراءة ملف PDF` : `${label}: جارٍ تجهيز ملف PDF…`);
+  }
+  return printPlaceholder(`${label}: ملف ${extension.toUpperCase() || "غير معروف"} لا يُطبع من هنا، افتحه ببرنامجه واطبعه منه`);
+}
+
+function printGroupHtml(group) {
+  const caption = `<div class="print-caption">${escHtml(group.caption)}</div>`;
+  if (group.photo) {
+    const [photo] = group.attachments;
+    return `<section class="print-document print-photo-document" data-print-section="photo">${caption}
+      <div class="print-photo-wrap"><img src="${escHtml(convertFileSrc(photo.fullPath))}" alt="${escHtml(photo.label)}" /></div>
+    </section>`;
+  }
+  const pdfPages = group.attachments.some(item => printFileExtension(item.path) === "pdf");
+  const single = group.single || (pdfPages && group.attachments.length === 1);
+  const attachments = group.attachments.map(printableAttachment).join("");
+  if (!single) return `<section class="print-document" data-print-section="${group.id}">${caption}${attachments}</section>`;
+  // A whole-page scan can split onto the next sheet: its caption goes inside the first page so
+  // the two never part.
+  return `<section class="print-document print-document-single" data-print-section="${group.id}">${attachments.replace('<div class="print-attachment', `<div class="print-attachment print-with-caption`).replace(/(<div class="print-attachment print-with-caption[^>]*>)/, `$1${caption}`)}</section>`;
+}
+
+/** Draws every PDF attachment of the employee as page images, once per dialog. */
+async function preparePrintPdfs(emp) {
+  const pdfs = visiblePrintableDocumentDefinitions(emp)
+    .flatMap(definition => printGroups(definition, emp))
+    .flatMap(group => group.attachments)
+    .filter(item => printFileExtension(item.path) === "pdf" && !_printPdfPages.has(item.fullPath));
+  for (const item of pdfs) {
+    try { _printPdfPages.set(item.fullPath, await pdfPagesAsImages(convertFileSrc(item.fullPath))); }
+    catch (error) { _printPdfPages.set(item.fullPath, error instanceof Error ? error : new Error(String(error))); }
+  }
+}
+
+/** A file that is listed but no longer on disk prints as a note, not as a broken-image icon. */
+function markMissingPrintImages(doc) {
+  doc.querySelectorAll("img").forEach(image => {
+    if (!image.complete || image.naturalWidth) return;
+    const box = image.closest(".print-attachment, .print-photo-wrap");
+    if (!box) return;
+    box.className = "print-attachment print-missing";
+    box.textContent = `${image.alt}: الملف غير موجود في مجلد البيانات`;
+  });
 }
 
 function parseFamilyMembers(emp) {
@@ -1195,49 +1285,6 @@ function spouseSectionHtml(emp) {
     </div>`;
 }
 
-function printableFamilyNationalCards(emp) {
-  return parseFamilyMembers(emp).map((member, index) => {
-    const label = member?.name || `فرد ${index + 1}`;
-    const attachments = [
-      ["الوجه الأمامي", member?.national_card_front_path, member?.national_card_front_full_path],
-      ["الوجه الخلفي", member?.national_card_back_path, member?.national_card_back_full_path],
-    ].map(([sideLabel, path, fullPath]) => printableAttachment(`${label} - ${sideLabel}`, path, fullPath)).join("");
-    return attachments ? `<section class="print-document" data-print-section="family-national-card-${index}">${attachments}</section>` : "";
-  }).join("");
-}
-
-function printableSpouseNationalCards(emp) {
-  const config = spouseSectionConfig(emp);
-  if (!config) return "";
-  return spouseListFromEmployee(emp).map((spouse, index) => {
-    const label = spouse?.name || `${config.itemLabel} ${index + 1}`;
-    const attachments = [
-      ["الوجه الأمامي", spouse?.national_card_front_path, spouse?.national_card_front_full_path],
-      ["الوجه الخلفي", spouse?.national_card_back_path, spouse?.national_card_back_full_path],
-    ].map(([sideLabel, path, fullPath]) => printableAttachment(`${label} - ${sideLabel}`, path, fullPath)).join("");
-    return attachments ? `<section class="print-document" data-print-section="spouse-national-card-${index}">${attachments}</section>` : "";
-  }).join("");
-}
-
-function printableSection(definition, emp) {
-  if (definition.render) return definition.render(emp);
-  let attachments = definition.attachments ?? [];
-  if (definition.attachmentList) {
-    let paths = [];
-    try { paths = JSON.parse(emp?.[definition.attachmentList[0]] ?? "[]"); } catch {}
-    const fullPaths = emp?.[definition.attachmentList[1]] ?? [];
-    attachments = paths.length
-      ? paths.map((path, index) => [`المرفق ${index + 1}`, path, fullPaths[index]])
-      : [["المرفق", null, null]];
-  }
-  const content = attachments.map(([label, pathKey, fullPathKey]) => printableAttachment(
-        label,
-        definition.attachments ? emp?.[pathKey] : pathKey,
-        definition.attachments ? emp?.[fullPathKey] : fullPathKey,
-      )).join("");
-  return content ? `<section class="print-document" data-print-section="${definition.id}">${content}</section>` : "";
-}
-
 function printableDefinitionTitle(definition, emp) {
   if (definition.id === "spouse-national-cards") {
     const config = spouseSectionConfig(emp);
@@ -1253,7 +1300,8 @@ function visiblePrintableDocumentDefinitions(emp) {
 function printableDocumentsHtml(emp, selectedIds) {
   const sections = visiblePrintableDocumentDefinitions(emp)
     .filter(definition => selectedIds.has(definition.id))
-    .map(definition => printableSection(definition, emp))
+    .flatMap(definition => printGroups(definition, emp))
+    .map(printGroupHtml)
     .join("");
   return `<div class="print-page" dir="rtl">${sections || `<p class="print-no-selection">لا توجد مرفقات محددة للطباعة</p>`}</div>`;
 }
@@ -1261,72 +1309,121 @@ function printableDocumentsHtml(emp, selectedIds) {
 const printableDocumentsCss = `
   *{box-sizing:border-box} body{margin:0;background:#d1d5db;font-family:Arial,sans-serif;color:#111827}
   .print-page{width:210mm;min-height:297mm;margin:12px auto;padding:10mm;background:#fff;box-shadow:0 3px 18px rgba(0,0,0,.2)}
-  .print-document{display:grid;grid-template-columns:1fr 1fr;gap:8mm;margin:0 0 8mm;break-inside:avoid;page-break-inside:avoid}
-  .print-attachment{min-height:50mm;text-align:center;overflow:hidden;break-inside:avoid;page-break-inside:avoid}
-  .print-attachment img,.print-attachment object{display:block;width:100%;height:auto;max-height:125mm;object-fit:contain}
-  .print-attachment object{height:115mm}
-  .print-photo-document{display:flex;justify-content:center}
+  .print-document{display:grid;grid-template-columns:1fr 1fr;gap:4mm 8mm;margin:0 0 8mm;break-inside:avoid;page-break-inside:avoid}
+  .print-document-single{grid-template-columns:1fr;justify-items:center;break-inside:auto;page-break-inside:auto}
+  .print-document-single .print-attachment{width:125mm;max-width:100%}
+  .print-document-single .print-attachment img{max-height:235mm}
+  .print-with-caption .print-caption{margin-bottom:3mm;text-align:start}
+  .print-caption{grid-column:1/-1;width:100%;font-size:10pt;font-weight:700;color:#374151;border-bottom:1px solid #d1d5db;padding-bottom:1.5mm;break-after:avoid;page-break-after:avoid}
+  .print-attachment{text-align:center;overflow:hidden;break-inside:avoid;page-break-inside:avoid}
+  .print-attachment img{display:block;width:100%;height:auto;max-height:125mm;object-fit:contain;margin:0 auto}
+  .print-missing{display:flex;align-items:center;justify-content:center;min-height:30mm;padding:4mm;border:1px dashed #9ca3af;border-radius:2mm;color:#4b5563;font-size:10pt;line-height:1.6}
+  .print-photo-document{display:flex;flex-direction:column;align-items:center;gap:3mm}
   .print-photo-wrap{width:45mm;text-align:center}
   .print-photo-wrap img{display:block;width:45mm;height:55mm;object-fit:cover;border:1px solid #d1d5db}
   .print-no-selection{text-align:center;padding:50px;color:#6b7280}
-  @page{size:A4;margin:0}@media print{body{background:#fff}.print-page{margin:0;box-shadow:none;width:210mm;min-height:297mm}}
+  @page{size:A4;margin:10mm}
+  @media print{body{background:#fff}.print-page{margin:0;padding:0;box-shadow:none;width:auto;min-height:0}}
 `;
 
+function printDocumentHtml(emp, selectedIds) {
+  return `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="UTF-8"><title>مستمسكات ${escHtml(emp.full_name)}</title><style>${printableDocumentsCss}</style></head><body>${printableDocumentsHtml(emp, selectedIds)}</body></html>`;
+}
+
+/** The checklist entries that have something to print, in order. */
+function printableSelection(emp, selectedIds) {
+  return visiblePrintableDocumentDefinitions(emp).filter(definition => selectedIds.has(definition.id) && printGroups(definition, emp).length);
+}
+
 async function printSelectedDocuments(emp, selectedIds) {
-  const documentNames = visiblePrintableDocumentDefinitions(emp).filter(definition => selectedIds.has(definition.id)).map(definition => printableDefinitionTitle(definition, emp));
-  await api.printEmployeeDocuments(emp.id, documentNames);
+  const chosen = printableSelection(emp, selectedIds);
+  if (!chosen.length) throw new Error("لا توجد مرفقات محددة للطباعة");
+  await api.printEmployeeDocuments(emp.id, chosen.map(definition => printableDefinitionTitle(definition, emp)));
   const frame = document.createElement("iframe");
+  frame.setAttribute("aria-hidden", "true");
   frame.style.cssText = "position:fixed;width:0;height:0;border:0;right:-9999px";
   document.body.append(frame);
   const doc = frame.contentDocument;
   doc.open();
-  doc.write(`<!doctype html><html lang="ar" dir="rtl"><head><meta charset="UTF-8"><title>مستمسكات ${escHtml(emp.full_name)}</title><style>${printableDocumentsCss}</style></head><body>${printableDocumentsHtml(emp, selectedIds)}</body></html>`);
+  doc.write(printDocumentHtml(emp, selectedIds));
   doc.close();
   const removeFrame = () => frame.isConnected && frame.remove();
+  // Print only once every scan has loaded: a large scan could otherwise print blank.
+  await waitForImages(doc);
+  markMissingPrintImages(doc);
   frame.contentWindow.addEventListener("afterprint", removeFrame, { once: true });
-  setTimeout(() => {
-    frame.contentWindow.focus();
-    frame.contentWindow.print();
-  }, 800);
+  frame.contentWindow.focus();
+  frame.contentWindow.print();
   setTimeout(removeFrame, 60000);
 }
 
 function openDocumentsPrintDialog(emp) {
+  const definitions = visiblePrintableDocumentDefinitions(emp);
+  const hasContent = definition => printGroups(definition, emp).length > 0;
   const overlay = document.createElement("div");
   overlay.setAttribute("dir", "rtl");
+  overlay.setAttribute("role", "dialog");
+  overlay.setAttribute("aria-modal", "true");
   overlay.style.cssText = "position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,.72);display:flex;flex-direction:column";
   overlay.innerHTML = `
     <div style="height:64px;background:var(--ui-surface);border-bottom:1px solid var(--ui-line);display:flex;align-items:center;gap:10px;padding:10px 18px">
-      <strong style="font-size:16px;margin-left:auto">طباعة مستمسكات ${escHtml(emp.full_name)}</strong>
+      <strong style="font-size:16px;margin-left:auto;color:var(--ui-text-strong)">طباعة مستمسكات ${escHtml(emp.full_name)}</strong>
       <button type="button" id="docs-print" class="btn-primary">طباعة</button>
       <button type="button" id="docs-print-close" class="btn-secondary">إغلاق</button>
     </div>
     <div style="display:grid;grid-template-columns:260px 1fr;min-height:0;flex:1">
       <aside style="background:var(--ui-surface-2);border-left:1px solid var(--ui-line);padding:16px;overflow:auto">
         <p style="font-size:12px;color:var(--ui-text-muted);margin-bottom:12px">أزل التأشير عن المستمسكات التي لا تريد ظهورها في الطباعة.</p>
-        ${visiblePrintableDocumentDefinitions(emp).map(definition => `
-          <label style="display:flex;align-items:center;gap:8px;padding:9px 6px;border-bottom:1px solid var(--ui-line);cursor:pointer">
-            <input type="checkbox" class="docs-print-choice" value="${definition.id}" checked style="width:16px;height:16px;accent-color:var(--ui-accent)" />
+        ${definitions.map(definition => {
+          const available = hasContent(definition);
+          return `
+          <label style="display:flex;align-items:center;gap:8px;padding:9px 6px;border-bottom:1px solid var(--ui-line);cursor:${available ? "pointer" : "default"};${available ? "" : "opacity:.55"}">
+            <input type="checkbox" class="docs-print-choice" value="${definition.id}" ${available ? "checked" : "disabled"} style="width:16px;height:16px;accent-color:var(--ui-accent)" />
             <span style="font-size:13px;color:var(--ui-text-strong)">${escHtml(printableDefinitionTitle(definition, emp))}</span>
-          </label>`).join("")}
+            ${available ? "" : `<span class="docs-print-empty" style="font-size:11px;color:var(--ui-text-muted);margin-right:auto;white-space:nowrap;flex-shrink:0">لا يوجد مرفق</span>`}
+          </label>`;
+        }).join("")}
       </aside>
       <main id="docs-print-preview" style="overflow:auto;background:#555;padding:18px"></main>
     </div>`;
   document.body.append(overlay);
 
+  const printButton = overlay.querySelector("#docs-print");
   const selectedIds = () => new Set([...overlay.querySelectorAll(".docs-print-choice:checked")].map(input => input.value));
+  const close = () => {
+    overlay.remove();
+    document.removeEventListener("keydown", onKey, true);
+  };
+  const onKey = event => {
+    if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(); }
+  };
+  document.addEventListener("keydown", onKey, true);
+  let preparing = true;
   const renderPreview = () => {
+    printButton.disabled = preparing || !printableSelection(emp, selectedIds()).length;
     const preview = overlay.querySelector("#docs-print-preview");
     preview.innerHTML = `<iframe title="معاينة مستمسكات الموظف" style="display:block;width:100%;height:100%;min-height:700px;border:0;background:#d1d5db"></iframe>`;
-    preview.querySelector("iframe").srcdoc = `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="UTF-8"><style>${printableDocumentsCss}</style></head><body>${printableDocumentsHtml(emp, selectedIds())}</body></html>`;
+    const frame = preview.querySelector("iframe");
+    frame.addEventListener("load", async () => {
+      frame.contentDocument?.addEventListener("keydown", onKey, true);
+      await waitForImages(frame.contentDocument);
+      markMissingPrintImages(frame.contentDocument);
+    }, { once: true });
+    frame.srcdoc = printDocumentHtml(emp, selectedIds());
   };
-  overlay.querySelector("#docs-print").addEventListener("click", async () => {
+  printButton.addEventListener("click", async () => {
+    printButton.disabled = true;
     try { await printSelectedDocuments(emp, selectedIds()); }
-    catch (error) { showToast(error?.message ?? "غير مصرح بالطباعة", "error"); }
+    catch (error) { showToast(errorText(error, "غير مصرح بالطباعة"), "error"); }
+    finally { printButton.disabled = !printableSelection(emp, selectedIds()).length; }
   });
-  overlay.querySelector("#docs-print-close").addEventListener("click", () => overlay.remove());
+  overlay.querySelector("#docs-print-close").addEventListener("click", close);
   overlay.querySelectorAll(".docs-print-choice").forEach(input => input.addEventListener("change", renderPreview));
   renderPreview();
+  preparePrintPdfs(emp).finally(() => {
+    preparing = false;
+    if (overlay.isConnected) renderPreview();
+  });
 }
 
 // ── Tabs ────────────────────────────────────────────────────────────────────

@@ -298,3 +298,30 @@ test("employee panel: «طباعة المستمسكات» shows on every tab nex
   await expect(page.locator("#panel-print-documents")).toHaveCount(0);
   await expect(page.locator(".emp-footer-sep")).toHaveCount(0);
 });
+
+test("documents print: entries without a file are off, each sheet names its owner, Word files and missing files print a note, Esc closes", async ({ page }) => {
+  await page.evaluate(() => {
+    const real = window.__TAURI_INTERNALS__.convertFileSrc;
+    window.__TAURI_INTERNALS__.convertFileSrc = p => p === "gone" ? "asset://missing/gone.jpg" : real(p);
+    window.employeePatch = {
+      full_name: "موظف تجريبي", marital_status: "أعزب", spouses: "[]", family_members: "[]", photo_path: null, photo_full_path: null,
+      civil_id_front_path: "a/front.docx", civil_id_front_full_path: "front", civil_id_back_path: "a/back.jpg", civil_id_back_full_path: "gone",
+    };
+    window.renderActual("employees");
+  });
+  await page.locator('.table-row[data-id="1"]').click();
+  await page.locator("#panel-print-documents").click();
+  await expect(page.locator('.docs-print-choice[value="national"]')).toBeChecked();
+  await expect(page.locator('.docs-print-choice[value="passport"]')).toBeDisabled();
+  await expect(page.locator('.docs-print-choice[value="passport"]')).not.toBeChecked();
+  const sheet = page.frameLocator("#docs-print-preview iframe");
+  await expect(sheet.locator(".print-caption")).toHaveText("البطاقة الوطنية · موظف تجريبي");
+  await expect(sheet.locator(".print-missing").first()).toContainText("DOCX لا يُطبع من هنا");
+  await expect(sheet.locator(".print-missing").nth(1)).toContainText("الملف غير موجود");
+  await expect(sheet.locator("img")).toHaveCount(0);
+
+  await page.locator('.docs-print-choice[value="national"]').uncheck();
+  await expect(page.locator("#docs-print")).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#docs-print-preview")).toHaveCount(0);
+});
