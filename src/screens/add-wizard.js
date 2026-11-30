@@ -19,7 +19,8 @@ import { mergeSides } from "./id-reader.js";
 import { alertWindowDays, documentStatus } from "./document-alerts.js";
 
 const IMAGE_EXTENSIONS = ["jpg", "jpeg", "png", "webp"];
-const NAME4 = [["first", "الاسم"], ["father", "الأب"], ["grandfather", "الجد"], ["surname", "اللقب"]];
+// الاسم الرباعي واللقب: four names and the surname (the national card prints three names; «جد الأب» is typed).
+const NAME4 = [["first", "الاسم"], ["father", "الأب"], ["grandfather", "الجد"], ["great_grandfather", "جد الأب"], ["surname", "اللقب"]];
 const LATIN = [["given", "Given names"], ["surname", "Surname"]];
 const GENDERS = ["ذكر", "أنثى"];
 const BLOOD = ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"];
@@ -733,7 +734,7 @@ function openWizard({ user, employees, onCreated, resume = null }) {
     if (isEmpty(kept)) return "";
     const sides = Object.entries(doc.results ?? {});
     const fieldOf = key => sides.map(([side, r]) => [side, (r.fields ?? []).find(f => f.key === key)]).find(([, f]) => f?.value);
-    const parts = ["first", "father", "grandfather", "surname"];
+    const parts = ["first", "father", "grandfather", "great_grandfather", "surname"];
     const read = Object.fromEntries(parts.map(k => [k, fieldOf(k)?.[1]?.value]).filter(([, v]) => v));
     const side = parts.map(fieldOf).find(Boolean)?.[0];
     const head = step.id === "ration" && fieldOf("head_name");
@@ -912,7 +913,9 @@ function openWizard({ user, employees, onCreated, resume = null }) {
     const v = key => state.values[key]?.value;
     const name = v("full_name") ?? {};
     const missing = [];
-    if (!NAME4.every(([part]) => text(name[part]))) missing.push("الاسم الرباعي واللقب");
+    // «جد الأب» is not printed on the national card: it is asked for, and shown as missing in the
+    // employee file, but does not hold up the other documents.
+    if (!NAME4.every(([part]) => part === "great_grandfather" || text(name[part]))) missing.push("الاسم واسم الأب والجد واللقب");
     if (!/^\d{12}$/.test(text(v("civil_id")))) missing.push("الرقم الوطني (12 رقمًا)");
     if (!text(v("birthdate"))) missing.push("تاريخ الولادة");
     if (!text(v("gender"))) missing.push("الجنس");
@@ -1121,14 +1124,14 @@ function openWizard({ user, employees, onCreated, resume = null }) {
 
   const htmlToNode = html => { const t = document.createElement("template"); t.innerHTML = html.trim(); return t.content.firstChild; };
 
-  /** Children: father, grandfather and surname come from the employee unless typed or read. */
+  /** Children: father, grandfather, great-grandfather and surname come from the employee unless typed or read. */
   function inheritChildNames() {
     const parts = state.values.full_name?.value ?? {};
     for (const member of state.members) {
       if (member.relation !== "son" && member.relation !== "daughter") continue;
       const entry = member.values.name ?? { value: {}, source: "employee", edited: false };
       if (entry.edited || entry.source === "member") continue;
-      member.values.name = { value: { ...entry.value, father: parts.first ?? "", grandfather: parts.father ?? "", surname: parts.surname ?? "" }, source: "employee", edited: false };
+      member.values.name = { value: { ...entry.value, father: parts.first ?? "", grandfather: parts.father ?? "", great_grandfather: parts.grandfather ?? "", surname: parts.surname ?? "" }, source: "employee", edited: false };
     }
   }
 
