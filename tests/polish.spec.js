@@ -280,3 +280,21 @@ test("missing employee data: each empty part of a split name, and the parents' b
   await expect(mother).not.toHaveClass(/emp-part-missing/);
   await expect(page.locator("#emp-sec-personal .emp-sec-missing")).toHaveCount(0);
 });
+
+test("employee panel: «طباعة المستمسكات» shows on every tab next to «إلغاء», and is hidden without «documents.print»", async ({ page }) => {
+  await page.evaluate(() => window.renderActual("employees"));
+  await page.locator('.table-row[data-id="1"]').click();
+  for (const tab of ["basic", "documents", "family", "vehicle"]) {
+    await page.locator(`.tab-btn[data-tab="${tab}"]`).click();
+    await expect(page.locator(".emp-footer-main #panel-print-documents")).toBeVisible();
+  }
+  await page.locator('.tab-btn[data-tab="basic"]').click();
+  await page.locator("#panel-print-documents").click();
+  await expect(page.locator("#docs-print-preview")).toBeVisible();
+  await page.locator("#docs-print-close").click();
+
+  await page.evaluate(() => { window.permissionsOverride = ["dashboard.view", "employees.view", "employees.edit"]; window.renderActual("employees"); });
+  await page.locator('.table-row[data-id="1"]').click();
+  await expect(page.locator("#panel-print-documents")).toHaveCount(0);
+  await expect(page.locator(".emp-footer-sep")).toHaveCount(0);
+});

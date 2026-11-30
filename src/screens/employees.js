@@ -1708,9 +1708,8 @@ function renderPanel(emp) {
         <div class="emp-footer-main">
           <button id="panel-save" class="btn-primary">حفظ</button>
           <button id="panel-cancel" class="btn-secondary">إلغاء</button>
-        </div>
-        <div class="emp-footer-mid">
-          ${!isNew ? `<button id="panel-print-documents" class="btn-secondary" style="display:${_activeTab === "documents" ? "inline-flex" : "none"}">طباعة المستمسكات</button>` : ""}
+          ${!isNew ? `<span class="emp-footer-sep" aria-hidden="true"></span>
+          <button id="panel-print-documents" class="btn-secondary emp-footer-print"><svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9V3h12v6"/><rect x="6" y="14" width="12" height="7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/></svg>طباعة المستمسكات</button>` : ""}
         </div>
         <div class="emp-footer-end">
           ${!isNew ? `<button id="panel-delete" class="btn-danger">حذف الموظف</button>` : ""}
@@ -1730,10 +1729,6 @@ function renderPanel(emp) {
         b.style.fontWeight  = active ? "700"        : "400";
       });
       document.getElementById("tab-content").innerHTML = tabContent(_activeTab, _panelDraft ?? draft);
-      const printDocumentsButton = panel.querySelector("#panel-print-documents");
-      if (printDocumentsButton) {
-        printDocumentsButton.style.display = _activeTab === "documents" ? "inline-flex" : "none";
-      }
       attachTabEvents(emp);
       updateTabCounts();
     });
@@ -1930,7 +1925,7 @@ function applyEmployeePermissions(panel, isNew) {
   if (isNew || !can(_currentUser, isNew ? "employees.create" : "employees.edit")) {
     panel.querySelector("#btn-upload-photo")?.remove();
   }
-  if (!can(_currentUser, "documents.print")) panel.querySelector("#panel-print-documents")?.remove();
+  if (!can(_currentUser, "documents.print")) panel.querySelectorAll("#panel-print-documents, .emp-footer-sep").forEach(el => el.remove());
   panel.querySelectorAll(".emp-tile-menu").forEach(menu => {
     if (!menu.querySelector("button")) { menu.closest(".emp-tile")?.querySelector(".emp-tile-more")?.remove(); menu.remove(); }
   });
