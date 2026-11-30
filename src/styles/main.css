@@ -1227,3 +1227,10 @@ html[data-ui-scale] #app-shell { height: calc(100vh / var(--ui-scale)); }
 .settings-storage-warning.email-skipped{display:block}
 .email-verified-ok{color:var(--ui-ok, #22c55e)}
 .email-error{margin:0;font-size:13px;line-height:1.8;color:var(--ui-danger)}
+/* Family-member document alerts: a violet «أسرة» chip and a violet edge on the row. */
+.alert-row.is-family td:first-child{box-shadow:inset -3px 0 0 var(--family-accent,#a78bfa)}
+.family-alert{display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap}
+.family-chip{display:inline-flex;align-items:center;gap:4px;padding:1px 9px;border-radius:999px;font-size:11px;font-weight:700;color:var(--family-accent,#a78bfa);background:color-mix(in srgb,var(--family-accent,#a78bfa) 14%,transparent);border:1px solid color-mix(in srgb,var(--family-accent,#a78bfa) 45%,transparent)}
+.family-chip::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.family-alert-who{color:var(--ui-text-muted)}
+:root[data-theme="light"]{--family-accent:#6d28d9}

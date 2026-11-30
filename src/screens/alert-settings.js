@@ -69,7 +69,7 @@ function ruleRowHtml(rule, open) {
       <div class="alert-rule-line">
         <label class="alert-rule-head">
           <input type="checkbox" class="alert-rule-enabled" aria-label="تنبيه ${escHtml(type?.type ?? rule.key)}" ${rule.enabled ? "checked" : ""} />
-          <span class="alert-rule-name">${escHtml(type?.type ?? rule.key)}</span>
+          <span class="alert-rule-name">${escHtml(type?.type ?? rule.key)}</span>${type?.family ? `<span class="family-chip">أسرة</span>` : ""}
         </label>
         ${rule.enabled ? `<span class="alert-rule-sentence">نبّهني قبل
           <input type="number" class="input-field alert-first-days" min="1" max="${MAX_DAYS}" inputmode="numeric"
