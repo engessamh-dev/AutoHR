@@ -1,5 +1,5 @@
 // lib.rs — GCANS v2.0
-mod account; mod backup_store; mod db; mod names; mod services; mod files; mod scanner; mod paths; mod storage; mod ai_detect; mod secure; mod ocr; mod ocr_parse; mod health; mod errlog; mod integrity; mod notify;
+mod account; mod backup_store; mod db; mod names; mod services; mod files; mod scanner; mod paths; mod storage; mod ai_detect; mod secure; mod ocr; mod ocr_parse; mod health; mod errlog; mod integrity; mod notify; mod duplicates;
 mod scanner_commands;
 #[cfg(debug_assertions)]
 mod devseed;
@@ -115,7 +115,11 @@ fn restrict_managed_folders() {
                 health::remember_restrict_result(&root, result);
             }
         }
-        if let Ok(conn) = db::open_existing() { integrity::seal_new_files(&conn); }
+        if let Ok(conn) = db::open_existing() {
+            integrity::seal_new_files(&conn);
+            // Fingerprints of attachments stored before the duplicate-upload warning existed.
+            duplicates::backfill(&conn);
+        }
     });
 }
 
@@ -580,6 +584,12 @@ struct FirstRunState { needs_admin: bool }
     files::delete_employee_photo(&conn, employee_id)?;
     log_activity(&conn, &user, "DELETE_DOCUMENT", Some("employee"), Some(employee_id), None, Some("photo"));
     Ok(())
+}
+/// Before an upload: where a file with the same content is already stored (empty when nowhere).
+#[tauri::command] fn cmd_find_duplicate_upload(state: State<DbState>, sess: State<SessionState>, source_path: String) -> Result<Vec<duplicates::DuplicateMatch>, AppError> {
+    let conn = state.conn()?;
+    authorize(&conn, &sess, "documents.upload")?;
+    duplicates::find(&conn, &source_path)
 }
 #[tauri::command] fn cmd_upload_attachment(state: State<DbState>, sess: State<SessionState>, employee_id: i64, source_path: String) -> Result<String, AppError> {
     let conn = state.conn()?;
@@ -1636,6 +1646,7 @@ pub fn run() {
             cmd_upload_ministry_badge_attachment, cmd_delete_ministry_badge_attachment,
             cmd_upload_passport_attachment, cmd_delete_passport_attachment,
             cmd_upload_ration_card_attachment, cmd_delete_ration_card_attachment,
+            cmd_find_duplicate_upload,
             cmd_upload_attachment, cmd_delete_attachment,
             cmd_scanner_settings, cmd_set_scanner_settings, cmd_scanner_prepare, cmd_scanner_render,
             cmd_scanner_release, cmd_scanner_save_existing, cmd_scanner_upload, cmd_scanner_detect, cmd_scanner_versions,

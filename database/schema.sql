@@ -311,6 +311,14 @@ CREATE TABLE IF NOT EXISTS document_metadata (
   parent_path TEXT
 );
 
+-- SHA-256 of each stored attachment (duplicate-upload warning); a cache, filled in the background.
+CREATE TABLE IF NOT EXISTS file_hashes (
+  stored_path TEXT PRIMARY KEY,
+  sha256      TEXT NOT NULL,
+  hashed_at   TEXT DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_file_hashes_sha256 ON file_hashes(sha256);
+
 CREATE INDEX IF NOT EXISTS idx_employees_full_name ON employees(full_name);
 CREATE INDEX IF NOT EXISTS idx_employees_department ON employees(department);
 CREATE INDEX IF NOT EXISTS idx_grade_history_employee_date ON grade_history(employee_id, effective_date DESC);

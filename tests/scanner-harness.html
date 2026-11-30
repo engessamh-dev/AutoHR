@@ -22,6 +22,8 @@ const employee={photo_path:"Files/Employees/1/Photo/photo.jpg",photo_full_path:"
 const doc={id:1,title:"Synthetic Document",attachment_paths:["Files/GeneralDocs/1/document.jpg"],employee_ids:[]};
 const permissions=["dashboard.view","employees.view","employees.edit","employees.create","documents.view","documents.upload","documents.download","documents.delete","documents.print","documents.manage","settings.manage"];
 window.__TAURI_INTERNALS__={convertFileSrc:()=>canvas.toDataURL("image/jpeg"),invoke:async(command,args)=>{
+  // The duplicate-upload check runs before every upload; not recorded, so call lists stay as they were.
+  if(command==="cmd_find_duplicate_upload")return [];
   window.calls.push({command,args});
   if(command==="cmd_scanner_settings")return window.settings;
   if(command==="cmd_set_scanner_settings"){window.settings=args.settings;return;}

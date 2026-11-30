@@ -1,5 +1,6 @@
 import { createLivePreview, outputSize } from "./live-preview.js";
 import { invoke } from "../error-log.js";
+import { confirmUnlessDuplicate } from "./duplicates.js";
 
 export const isScannable = path => /\.(jpe?g|png|webp)$/i.test(String(path));
 // ID-1 cards (national, residence, badges, family/spouse cards) default to the fixed card ratio.
@@ -252,6 +253,8 @@ export async function scanDialog(input, { cardDefault = false } = {}) {
 
 /** All current and future attachment entry points should call this bridge. */
 export async function uploadWithScanner(command, args) {
+  // A file already stored elsewhere is named first (not for the personal photo).
+  if (!command.includes("photo")) await confirmUnlessDuplicate(args.sourcePath);
   if (!isScannable(args.sourcePath)) return invoke(command, args);
   if (active) throw new Error("أغلق الماسح الحالي أولًا");
   active = true; let token;

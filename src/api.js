@@ -4,6 +4,7 @@
 // invoke from error-log.js is Tauri's invoke that also writes technical failures to the local error log.
 import { invoke } from "./error-log.js";
 import { uploadWithScanner } from "./attachments/scanner.js";
+import { confirmUnlessDuplicate } from "./attachments/duplicates.js";
 
 export const api = {
   // Auth
@@ -40,7 +41,7 @@ export const api = {
   deleteEmployee:   (id)       => invoke("cmd_delete_employee", { id }),
   nextEmployeeNumber: ()       => invoke("cmd_next_employee_number"),
   uploadAttachment: (empId, path) => uploadWithScanner("cmd_upload_attachment", { employeeId: empId, sourcePath: path }),
-  uploadDocumentAttachment: (empId, path) => invoke("cmd_upload_attachment", { employeeId: empId, sourcePath: path }),
+  uploadDocumentAttachment: (empId, path) => confirmUnlessDuplicate(path).then(() => invoke("cmd_upload_attachment", { employeeId: empId, sourcePath: path })),
   deleteAttachment: (empId, rel)  => invoke("cmd_delete_attachment", { employeeId: empId, relativePath: rel }),
   deleteEmployeePhoto: (empId) => invoke("cmd_delete_employee_photo", { employeeId: empId }),
   uploadEmployeePhoto: (empId, path) => uploadWithScanner("cmd_upload_employee_photo", { employeeId: empId, sourcePath: path }),
@@ -76,7 +77,7 @@ export const api = {
     if (!/^cmd_upload_(national_card|passport|ministry_badge|airport_badge|ration_card|residence_card|spouse_national_card|family_national_card)_attachment$/.test(command)) {
       return Promise.reject(new Error("Unsupported upload"));
     }
-    return invoke(command, args);
+    return confirmUnlessDuplicate(args.sourcePath).then(() => invoke(command, args));
   },
   uploadRationCardAttachment: (empId, path) => uploadWithScanner("cmd_upload_ration_card_attachment", { employeeId: empId, sourcePath: path }),
   deleteRationCardAttachment: (empId, rel) => invoke("cmd_delete_ration_card_attachment", { employeeId: empId, relativePath: rel }),
@@ -101,6 +102,8 @@ export const api = {
   uploadOutgoingDocFile: (docId, path) => uploadWithScanner("cmd_upload_outgoing_doc_file", { docId, sourcePath: path }),
   deleteOutgoingDocAttachment: (docId, relativePath) => invoke("cmd_delete_outgoing_doc_attachment", { docId, relativePath }),
   moveOutgoingDocAttachment: (docId, relativePath, direction) => invoke("cmd_move_outgoing_doc_attachment", { docId, relativePath, direction }),
+  // Where a file with the same content is already stored (the duplicate-upload warning).
+  findDuplicateUpload: (sourcePath) => invoke("cmd_find_duplicate_upload", { sourcePath }),
   selectScannerDevice: () => invoke("cmd_select_scanner_device"),
   scanDocument: (deviceId) => invoke("cmd_scan_document", { deviceId }),
 

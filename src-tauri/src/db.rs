@@ -172,11 +172,12 @@ pub fn db_path() -> PathBuf {
 /// * 4 — vehicle governorate, plate category, chassis number and model year.
 /// * 5 — family member relation.
 /// * 6 — residence address parts; places (districts, sub-districts) added by users.
+/// * 13 — `file_hashes`: the SHA-256 of every stored attachment, for the duplicate-upload warning.
 ///
 /// To change the schema later: bump this constant and add an `if from < N { ... }` step in
 /// `upgrade()`. Every upgrade of an existing database runs only after a verified
 /// pre-upgrade snapshot exists, and the snapshot is restored automatically if a step fails.
-pub const SCHEMA_VERSION: i64 = 12;
+pub const SCHEMA_VERSION: i64 = 13;
 
 #[derive(Debug)]
 pub enum OpenError {
@@ -308,7 +309,10 @@ fn upgrade(conn: &Connection, from: i64) -> SqlResult<()> {
     if from < 12 {
         upgrade_to_v12(conn)?;
     }
-    // Future steps go here, for example: if from < 13 { ... }
+    if from < 13 {
+        upgrade_to_v13(conn)?;
+    }
+    // Future steps go here, for example: if from < 14 { ... }
     #[cfg(test)]
     if FAIL_UPGRADE.with(|flag| flag.get()) {
         return Err(rusqlite::Error::InvalidQuery);
@@ -320,6 +324,27 @@ fn upgrade(conn: &Connection, from: i64) -> SqlResult<()> {
         ));
     }
     conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+    Ok(())
+}
+
+/// v13: the content fingerprint (SHA-256) of each stored attachment, so an upload of a file that
+/// is already in the program can be pointed out. Files keep being stored separately. Hashes
+/// already taken by the integrity seal are copied over; the rest are filled in the background
+/// (`duplicates::backfill`).
+fn upgrade_to_v13(conn: &Connection) -> SqlResult<()> {
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS file_hashes (
+           stored_path TEXT PRIMARY KEY,
+           sha256      TEXT NOT NULL,
+           hashed_at   TEXT DEFAULT (datetime('now'))
+         );
+         CREATE INDEX IF NOT EXISTS idx_file_hashes_sha256 ON file_hashes(sha256);",
+    )?;
+    let sealed: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='integrity_files')", [], |r| r.get(0))?;
+    if sealed {
+        conn.execute("INSERT OR IGNORE INTO file_hashes(stored_path,sha256) SELECT stored_path,sha256 FROM integrity_files", [])?;
+    }
     Ok(())
 }
 
