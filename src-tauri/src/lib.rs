@@ -1088,8 +1088,10 @@ async fn cmd_run_due_auto_backups(window: Window, sess: State<'_, SessionState>,
         // The regular check while someone works is quiet: no progress window.
         let quiet = in_session.unwrap_or(false);
         match run_due_automatic_backups_with_progress(&conn, quiet, move |progress| {
-            if quiet { return; }
-            let _ = progress_window.emit("auto-backup-progress", progress);
+            // The quiet check reports on its own event: nothing is shown unless the user signs
+            // out or closes while it runs, and then the wait is shown with this progress.
+            let event = if quiet { "auto-backup-progress-quiet" } else { "auto-backup-progress" };
+            let _ = progress_window.emit(event, progress);
         }) {
             Ok(created) => Ok(created),
             Err(error) => {
