@@ -557,8 +557,12 @@ struct FirstRunState { needs_admin: bool }
     Ok(result)
 }
 /// Public: the rules are shown under every new-password field, before anyone has signed in.
+/// Before the first-run wizard has created the database, the rules are the defaults a new database starts with.
 #[tauri::command] fn cmd_get_password_policy(state: State<DbState>) -> Result<account::PasswordPolicy, AppError> {
-    Ok(account::password_policy(&*state.conn()?))
+    Ok(match state.conn() {
+        Ok(conn) => account::password_policy(&conn),
+        Err(_) => account::PasswordPolicy::default(),
+    })
 }
 #[tauri::command] fn cmd_set_password_policy(state: State<DbState>, sess: State<SessionState>, policy: account::PasswordPolicy) -> Result<account::PasswordPolicy, AppError> {
     let conn = state.conn()?;

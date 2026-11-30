@@ -1156,6 +1156,9 @@ html[data-ui-scale] #app-shell { height: calc(100vh / var(--ui-scale)); }
 .setup-steps li.is-current{color:var(--ui-text-strong);border-color:var(--ui-accent);background:var(--ui-accent-soft);font-weight:700}
 .setup-steps li.is-current span{background:var(--ui-accent);color:var(--ui-on-accent);border-color:var(--ui-accent)}
 .setup-steps li.is-done span{background:var(--ui-ok-bg);color:var(--ui-ok);border-color:var(--ui-ok-line)}
+.setup-steps li.is-link{cursor:pointer;color:var(--ui-text);transition:background .15s,border-color .15s}
+.setup-steps li.is-link:hover{border-color:var(--ui-line-strong);color:var(--ui-text-strong);text-decoration:underline;text-underline-offset:3px}
+.setup-steps li.is-link:focus-visible{outline:2px solid var(--ui-accent);outline-offset:2px}
 .setup-step.hidden{display:none}
 .setup-note{font-size:12.5px;line-height:1.7;border-radius:8px;padding:8px 10px;margin:0}
 .setup-note.is-warn{color:var(--ui-warn);background:var(--ui-warn-bg);border:1px solid var(--ui-warn-line)}

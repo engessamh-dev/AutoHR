@@ -26,9 +26,9 @@ test("first run: folders, the administrator's own account, names, recovery code,
   await page.dispatchEvent("#setup-backup-root", "change");
   await expect(page.locator("#setup-warnings")).toContainText("D:\\CNSArch-Data");
   await page.click("#setup-submit");
-  await expect.poll(() => calls(page, "cmd_complete_setup")).toEqual([{ dataRoot: "D:\\CNSArch-Data", backupRoot: "E:\\CNSArch-Backups" }]);
-
+  // Nothing is created before «إنهاء الإعداد», so going back can never leave an empty database behind.
   await expect(page.locator("#setup-steps li.is-current")).toContainText("حساب المسؤول");
+  expect(await calls(page, "cmd_complete_setup")).toEqual([]);
   await page.fill("#setup-admin-username", "it.admin");
   await page.fill("#setup-admin-password", "Password1");
   await expect(page.locator('#setup-admin-rules li[data-rule="common"]')).not.toHaveClass(/is-met/);
@@ -44,6 +44,7 @@ test("first run: folders, the administrator's own account, names, recovery code,
   await page.fill("#setup-division", "شعبة الحاسبة");
   await page.click("#setup-unit-submit");
   await expect(page.locator("#setup-code")).toHaveText("K7QM-2XPA-9TRF-H4WD");
+  expect(await calls(page, "cmd_complete_setup")).toEqual([{ dataRoot: "D:\\CNSArch-Data", backupRoot: "E:\\CNSArch-Backups" }]);
   await expect(page.locator("#setup-code-done")).toBeDisabled();
   await page.check("#setup-code-saved");
   await page.click("#setup-code-done");
@@ -51,6 +52,60 @@ test("first run: folders, the administrator's own account, names, recovery code,
   await expect(page.locator("#current-user")).toHaveText("it.admin");
   expect(await calls(page, "cmd_complete_first_run")).toEqual([{ data: { username: "it.admin", password: "Nakheel2026", department_name: "قسم تقنية المعلومات", division_name: "شعبة الحاسبة" } }]);
   expect(await calls(page, "cmd_login")).toEqual([]);
+});
+
+test("first run: «السابق» and the finished step tabs go back and keep what was typed", async ({ page }) => {
+  await start(page);
+  await page.fill("#setup-data-root", "D:\\Old");
+  await page.fill("#setup-backup-root", "E:\\Old");
+  await page.click("#setup-submit");
+  await page.fill("#setup-admin-username", "it.admin");
+  await page.fill("#setup-admin-password", "Nakheel2026");
+  await page.fill("#setup-admin-confirm", "Nakheel2026");
+
+  // Step 2 → step 1 with «السابق»: the folders are still there; change one.
+  await page.click("#setup-admin-back");
+  await expect(page.locator("#setup-steps li.is-current")).toContainText("مواقع الحفظ");
+  await expect(page.locator("#setup-data-root")).toHaveValue("D:\\Old");
+  await page.fill("#setup-data-root", "F:\\Data");
+  await page.click("#setup-submit");
+  await expect(page.locator("#setup-admin-username")).toHaveValue("it.admin");
+  await expect(page.locator("#setup-admin-confirm")).toHaveValue("Nakheel2026");
+  await page.click("#setup-admin-form [type=submit]");
+  await page.fill("#setup-department", "قسم تقنية المعلومات");
+
+  // Step 3 → step 1 by its tab, then forward again: everything is kept.
+  const folderTab = page.locator('#setup-steps li[data-step="folders"]');
+  await expect(folderTab).toHaveClass(/is-link/);
+  await expect(page.locator('#setup-steps li[data-step="unit"]')).not.toHaveClass(/is-link/);
+  await folderTab.click();
+  await expect(page.locator("#setup-data-root")).toHaveValue("F:\\Data");
+  await page.click("#setup-submit");
+  await page.click("#setup-admin-form [type=submit]");
+  await expect(page.locator("#setup-department")).toHaveValue("قسم تقنية المعلومات");
+  await page.locator('#setup-steps li[data-step="admin"]').press("Enter");
+  await expect(page.locator("#setup-steps li.is-current")).toContainText("حساب المسؤول");
+  await page.click("#setup-admin-form [type=submit]");
+  await page.click("#setup-unit-submit");
+  await expect(page.locator("#setup-code")).toBeVisible();
+  // Only the last choice is created, once.
+  expect(await calls(page, "cmd_complete_setup")).toEqual([{ dataRoot: "F:\\Data", backupRoot: "E:\\Old" }]);
+});
+
+test("first run: a folder that already holds a database is opened at once, and step 1 is then closed", async ({ page }) => {
+  await start(page, { existingDb: ["D:\\CNSArch-Data"] });
+  await page.click("#setup-submit");
+  await expect(page.locator("#setup-steps li.is-current")).toContainText("حساب المسؤول");
+  expect(await calls(page, "cmd_complete_setup")).toHaveLength(1);
+  await expect(page.locator("#setup-admin-back")).toBeHidden();
+  await expect(page.locator('#setup-steps li[data-step="folders"]')).not.toHaveClass(/is-link/);
+  await page.fill("#setup-admin-username", "it.admin");
+  await page.fill("#setup-admin-password", "Nakheel2026");
+  await page.fill("#setup-admin-confirm", "Nakheel2026");
+  await page.click("#setup-admin-form [type=submit]");
+  await page.click("#setup-unit-submit");
+  await expect(page.locator("#setup-code")).toBeVisible();
+  expect(await calls(page, "cmd_complete_setup")).toHaveLength(1);
 });
 
 test("first run: a data folder that already holds a database gets a prominent warning", async ({ page }) => {
