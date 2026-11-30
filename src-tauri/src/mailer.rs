@@ -394,7 +394,7 @@ pub fn compose(due: &DueEmail, company: &str) -> (String, String, String) {
          format!("تنتهي صلاحية {} الخاص بك بتاريخ {date}، أي بعد {}.", due.document_name, arabic_days(due.days_left)))
     };
     let greeting = format!("السيد/ة {} المحترم/ة،", due.employee_name);
-    let request = format!("يرجى المباشرة بتجديده وتزويد {SYSTEM_NAME} بنسخة من المستمسك الجديد.");
+    let request = "يرجى المباشرة بتجديده وتزويد مدير النظام بنسخة من المستمسك الجديد.";
     let signature = if company.trim().is_empty() { SYSTEM_NAME.to_string() } else { format!("{SYSTEM_NAME}\n{}", company.trim()) };
     let footer = "هذه رسالة تلقائية، يرجى عدم الرد عليها.";
     let text = format!("{greeting}\n\n{status}\n{request}\n\nمع التقدير،\n{signature}\n\n{footer}\n");
@@ -403,7 +403,7 @@ pub fn compose(due: &DueEmail, company: &str) -> (String, String, String) {
          <body dir=\"rtl\" style=\"font-family:Tahoma,Arial,sans-serif;font-size:15px;line-height:1.9;color:#1f2937;text-align:right\">\
          <p>{}</p><p><strong>{}</strong><br>{}</p><p>مع التقدير،<br>{}</p>\
          <p style=\"color:#6b7280;font-size:12px\">{}</p></body></html>",
-        escape_html(&greeting), escape_html(&status), escape_html(&request), escape_html(&signature).replace('\n', "<br>"), escape_html(footer),
+        escape_html(&greeting), escape_html(&status), escape_html(request), escape_html(&signature).replace('\n', "<br>"), escape_html(footer),
     );
     (subject, text, html)
 }
