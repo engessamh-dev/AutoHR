@@ -609,7 +609,7 @@ function openWizard({ user, employees, onCreated, resume = null }) {
         const cls = current ? "is-current" : complete ? "is-done" : filled ? "is-partial" : skipped ? "is-skipped" : "";
         const note = s.id === "family"
           ? (state.members.length ? `${state.members.length} أفراد` : "")
-          : complete ? "مكتمل" : filled ? `ناقص ${missing.length}` : skipped ? "تُخطّي" : s.required ? "إلزامي" : "";
+          : complete ? "مكتمل" : filled ? `نقص ${missing.length}` : skipped ? "تُخطّي" : s.required ? "إلزامي" : "";
         return `<button type="button" class="aw-step ${cls}" data-go="${i}" ${i > 0 && !nationalDone() ? "disabled" : ""} title="${complete ? "كل حقول هذا المستمسك مملوءة" : filled ? `حقول فارغة: ${missing.join("، ")}` : ""}">
           <i>${complete && !current ? "✓" : skipped && !current ? "–" : i + 1}</i><span>${s.title}</span><small>${note}</small></button>`;
       }).join("")}

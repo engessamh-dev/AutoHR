@@ -648,9 +648,9 @@ textarea.emp-grow{min-height:0;height:auto;overflow:hidden;field-sizing:content;
 .emp-tab-count{margin-inline-start:6px;padding:0 6px;border-radius:999px;background:var(--ui-hover);color:var(--ui-text-muted);font-size:10px;font-weight:600}
 .emp-missing-badge{display:inline-block;padding:1px 8px;border-radius:999px;background:var(--ui-warn-bg);color:var(--ui-warn);font-size:11px;font-weight:600;white-space:nowrap;cursor:help}
 .emp-missing-badge.is-inline{margin-inline-start:8px;font-size:10px;vertical-align:middle}
-.emp-is-missing>p:first-child::after{content:" · ناقص";color:var(--ui-warn);font-weight:600}
+.emp-is-missing>p:first-child::after{content:" · نقص";color:var(--ui-warn);font-weight:600}
 .emp-is-missing .input-field{border-color:var(--ui-warn)!important}
-.emp-part-missing>p:first-child>span:first-child::after{content:" · ناقص";color:var(--ui-warn);font-weight:600}
+.emp-part-missing>p:first-child>span:first-child::after{content:" · نقص";color:var(--ui-warn);font-weight:600}
 .name-part.is-missing{border-color:var(--ui-warn)!important}
 .emp-tab-count.is-warn{background:var(--ui-warn-bg);color:var(--ui-warn)}
 .emp-dirty{align-self:center;font-size:12px;color:var(--ui-warn);white-space:nowrap}
