@@ -125,6 +125,8 @@ pub struct DueEmail {
     pub stage: String,
     /// The first alert for this expiry date (the largest reminder day); later ones are reminders.
     pub first: bool,
+    /// The national card of one of the employee's spouses or family members («أسرة»).
+    pub family: bool,
 }
 
 fn ensure_table(conn: &Connection) -> AppResult<()> {
@@ -338,6 +340,30 @@ pub fn collect_due(conn: &Connection, today: NaiveDate, include_sent: bool) -> A
         entries.push((id, name, email, "vehicle".into(), document, format!("vehicle:{reference}|{date}")));
     }
 
+    // Family: the national cards of the spouses and family members, sent to the employee.
+    let mut family = conn.prepare(
+        "SELECT e.id,e.full_name,e.email,'s',s.id,s.name,s.gender,NULL,s.expiry_date FROM employee_spouses s
+           JOIN employees e ON e.id=s.employee_id WHERE e.is_active=1 AND COALESCE(s.expiry_date,'')<>''
+         UNION ALL
+         SELECT e.id,e.full_name,e.email,'f',f.id,f.name,f.gender,f.relation,f.expiry_date FROM employee_family_members f
+           JOIN employees e ON e.id=f.employee_id WHERE e.is_active=1 AND COALESCE(f.expiry_date,'')<>''",
+    )?;
+    let rows = family.query_map([], |r| Ok((
+        r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<String>>(2)?, r.get::<_, String>(3)?,
+        r.get::<_, i64>(4)?, r.get::<_, Option<String>>(5)?, r.get::<_, Option<String>>(6)?,
+        r.get::<_, Option<String>>(7)?, r.get::<_, String>(8)?,
+    )))?;
+    for row in rows {
+        let (id, name, email, kind, person_id, person, gender, relation, date) = row?;
+        let relation = if kind == "s" {
+            if gender.as_deref() == Some("ذكر") { "زوج".to_string() } else { "زوجة".to_string() }
+        } else {
+            relation.unwrap_or_default()
+        };
+        let document = family_document_name(&relation, person.as_deref().unwrap_or_default());
+        entries.push((id, name, email, "family".into(), document, format!("family:{kind}{person_id}|{date}")));
+    }
+
     let mut due = Vec::new();
     for (employee_id, employee_name, email, key, document_name, reference) in entries {
         let Some(days) = reminder_days(&rules, &key) else { continue };
@@ -361,10 +387,28 @@ pub fn collect_due(conn: &Connection, today: NaiveDate, include_sent: bool) -> A
             .optional()?;
         if already.is_some() && !include_sent { continue; }
         let email = email.map(|e| e.trim().to_string()).filter(|e| valid_email(e));
-        due.push(DueEmail { key: doc_key, employee_id, employee_name, email, document_name, expiry_date, days_left, stage, first });
+        let family = key == "family";
+        due.push(DueEmail { key: doc_key, employee_id, employee_name, email, document_name, expiry_date, days_left, stage, first, family });
     }
     due.sort_by(|a, b| a.days_left.cmp(&b.days_left).then(a.employee_name.cmp(&b.employee_name)));
     Ok(due)
+}
+
+/// «البطاقة الوطنية لزوجتك زينب …», as written to the employee about a family member's card.
+pub fn family_document_name(relation: &str, person: &str) -> String {
+    let to = match relation.trim() {
+        "زوجة" => "لزوجتك",
+        "زوج" => "لزوجك",
+        "ابن" => "لابنك",
+        "ابنة" => "لابنتك",
+        "أب" => "لوالدك",
+        "أم" => "لوالدتك",
+        "أخ" => "لأخيك",
+        "أخت" => "لأختك",
+        _ => "لفرد أسرتك",
+    };
+    let person = person.split_whitespace().collect::<Vec<_>>().join(" ");
+    if person.is_empty() { format!("البطاقة الوطنية {to}") } else { format!("البطاقة الوطنية {to} {person}") }
 }
 
 fn arabic_days(count: i64) -> String {
@@ -384,7 +428,19 @@ fn escape_html(text: &str) -> String {
 pub fn compose(due: &DueEmail, company: &str) -> (String, String, String) {
     let date = due.expiry_date.format("%Y/%m/%d").to_string();
     let kind = if due.days_left < 0 || due.first { "تنبيه" } else { "تذكير" };
-    let (subject, status) = if due.days_left < 0 {
+    let (subject, status) = if due.family {
+        // «البطاقة» is feminine and belongs to the family member, not to the employee.
+        if due.days_left < 0 {
+            (format!("تنبيه: انتهت صلاحية {}", due.document_name),
+             format!("انتهت صلاحية {} بتاريخ {date}.", due.document_name))
+        } else if due.days_left == 0 {
+            (format!("{kind}: {} تنتهي اليوم", due.document_name),
+             format!("تنتهي صلاحية {} اليوم {date}.", due.document_name))
+        } else {
+            (format!("{kind}: {} تنتهي بتاريخ {date}", due.document_name),
+             format!("تنتهي صلاحية {} بتاريخ {date}، أي بعد {}.", due.document_name, arabic_days(due.days_left)))
+        }
+    } else if due.days_left < 0 {
         (format!("تنبيه: انتهت صلاحية {}", due.document_name),
          format!("انتهت صلاحية {} الخاص بك بتاريخ {date}.", due.document_name))
     } else if due.days_left == 0 {
@@ -395,7 +451,11 @@ pub fn compose(due: &DueEmail, company: &str) -> (String, String, String) {
          format!("تنتهي صلاحية {} الخاص بك بتاريخ {date}، أي بعد {}.", due.document_name, arabic_days(due.days_left)))
     };
     let greeting = format!("السيد/ة {} المحترم/ة،", due.employee_name);
-    let request = "يرجى المباشرة بتجديده وتزويد مدير النظام بنسخة من المستمسك الجديد.";
+    let request = if due.family {
+        "يرجى المباشرة بتجديدها وتزويد مدير النظام بنسخة من البطاقة الجديدة."
+    } else {
+        "يرجى المباشرة بتجديده وتزويد مدير النظام بنسخة من المستمسك الجديد."
+    };
     let signature = if company.trim().is_empty() { format!("{SENDER_NAME}\n{SYSTEM_NAME}") } else { format!("{SENDER_NAME}\n{SYSTEM_NAME}\n{}", company.trim()) };
     let footer = "هذه رسالة تلقائية، يرجى عدم الرد عليها.";
     let text = format!("{greeting}\n\n{status}\n{request}\n\nمع التقدير،\n{signature}\n\n{footer}\n");
@@ -558,7 +618,7 @@ fn send_test_with(
     let sample = DueEmail {
         key: String::new(), employee_id: 0, employee_name: "(اسم الموظف)".into(), email: Some(to.into()),
         document_name: "جواز السفر".into(), expiry_date: Local::now().date_naive() + chrono::Duration::days(30), days_left: 30,
-        stage: "r30".into(), first: true,
+        stage: "r30".into(), first: true, family: false,
     };
     let (_, text, html) = compose(&sample, &company);
     let subject = "رسالة تجريبية من نظام الأرشفة — هكذا يصل تنبيه المستمسكات";
@@ -984,6 +1044,43 @@ mod tests {
         assert_eq!(run_with(&conn, day("2026-11-30"), None, |_, _, _, _, _| panic!("twice")).unwrap().sent, 0);
         // And the manual check still sends after it.
         assert_eq!(run_with(&conn, day("2026-11-30"), Some("mailadmin"), |_, _, _, _, _| Ok(())).unwrap().sent, 1);
+    }
+
+
+    #[test]
+    fn family_cards_are_emailed_to_the_employee_with_the_relation_and_name() {
+        let conn = conn();
+        enable(&conn);
+        let id = employee(&conn, "E1", "أحمد علي", Some("ahmed@example.com"), None, None);
+        conn.execute("INSERT INTO employee_spouses(employee_id,name,gender,expiry_date) VALUES(?1,'زينب محمد جاسم','أنثى','2026-12-04')", params![id]).unwrap();
+        conn.execute("INSERT INTO employee_family_members(employee_id,relation,name,gender,expiry_date) VALUES(?1,'ابن','علي أحمد','ذكر','2026-12-20')", params![id]).unwrap();
+        conn.execute("INSERT INTO employee_family_members(employee_id,relation,name,expiry_date) VALUES(?1,'أم','فاطمة','2028-01-01')", params![id]).unwrap();
+        let due = collect_due(&conn, day("2026-11-30"), false).unwrap();
+        let names: Vec<_> = due.iter().map(|d| d.document_name.as_str()).collect();
+        assert_eq!(names, ["البطاقة الوطنية لزوجتك زينب محمد جاسم", "البطاقة الوطنية لابنك علي أحمد"]);
+        assert!(due.iter().all(|d| d.family && d.email.as_deref() == Some("ahmed@example.com")));
+        let (subject, text, _) = compose(&due[0], "");
+        assert_eq!(subject, "تنبيه: البطاقة الوطنية لزوجتك زينب محمد جاسم تنتهي بتاريخ 2026/12/04");
+        assert!(text.contains("تنتهي صلاحية البطاقة الوطنية لزوجتك زينب محمد جاسم بتاريخ 2026/12/04، أي بعد 4 أيام."));
+        assert!(text.contains("بتجديدها وتزويد مدير النظام بنسخة من البطاقة الجديدة"));
+        assert!(!text.contains("الخاص بك"));
+        // Once each, like the employee's own documents.
+        assert_eq!(run_with(&conn, day("2026-11-30"), None, |_, _, _, _, _| Ok(())).unwrap().sent, 2);
+        assert_eq!(run_with(&conn, day("2026-11-30"), None, |_, _, _, _, _| panic!("twice")).unwrap().sent, 0);
+        // Switched off in «مواعيد التنبيه»: none.
+        let mut rules = get_document_alert_rules(&conn).unwrap();
+        rules.iter_mut().find(|r| r.key == "family").unwrap().enabled = false;
+        crate::services::set_document_alert_rules(&conn, "mailadmin", &rules).unwrap();
+        assert!(collect_due(&conn, day("2026-12-16"), true).unwrap().is_empty());
+    }
+
+    #[test]
+    fn family_relations_read_naturally() {
+        assert_eq!(family_document_name("زوج", "حيدر"), "البطاقة الوطنية لزوجك حيدر");
+        assert_eq!(family_document_name("ابنة", "مريم"), "البطاقة الوطنية لابنتك مريم");
+        assert_eq!(family_document_name("أب", "كريم"), "البطاقة الوطنية لوالدك كريم");
+        assert_eq!(family_document_name("أخرى", " سارة  علي "), "البطاقة الوطنية لفرد أسرتك سارة علي");
+        assert_eq!(family_document_name("", ""), "البطاقة الوطنية لفرد أسرتك");
     }
 
 }
