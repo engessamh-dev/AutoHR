@@ -947,7 +947,11 @@ pub(crate) fn clear_login_failures(conn: &Connection, username: &str) {
 /// when two or fewer attempts are left, otherwise the plain «wrong name or password».
 fn failed_login(conn: &Connection, username: &str) -> AppError {
     record_login_failure(conn, username);
-    if let Some(message) = lockout_message(conn, username) { return AppError::Validation(message); }
+    if let Some(message) = lockout_message(conn, username) {
+        // This failure paused the account: kept apart so «فحص البرنامج» can warn about it.
+        log_audit(conn, Some(&login_name_for_log(conn, username)), "ACCOUNT_LOCKED", Some("session"), None, None, "Failure", None);
+        return AppError::Validation(message);
+    }
     let policy = crate::account::password_policy(conn);
     let left = (policy.max_failures as i64 - recent_failures(conn, username).0).max(0);
     match left {
@@ -3362,7 +3366,7 @@ where
 /// Logged actions that do not change employees, documents, attachments, users or company data.
 /// An automatic backup is taken only when something else happened since the last one.
 const NON_DATA_ACTIONS: &[&str] = &[
-    "LOGIN", "LOGOUT", "VIEW_DOCUMENT", "DOWNLOAD_DOCUMENT", "PRINT_DOCUMENT",
+    "LOGIN", "LOGOUT", "ACCOUNT_LOCKED", "VIEW_DOCUMENT", "DOWNLOAD_DOCUMENT", "PRINT_DOCUMENT",
     "CREATE_BACKUP", "CREATE_AUTO_BACKUP", "EXPORT_BACKUP", "EXPORT_REPORT", "EXPORT_REPORT_WORD", "PRINT_REPORT",
     // Reading a card's text fills the form only; saving the form is logged separately.
     "DOCUMENT_TEXT_READ",
@@ -3420,6 +3424,63 @@ fn validate_database_connection(source_conn: &Connection) -> AppResult<()> {
     Ok(())
 }
 
+/// The files that the records themselves point to: the logo, employee photos and cards, family
+/// members' cards, vehicle registration images, employee attachments and the archive and outgoing documents' attachments.
+/// `document_metadata` is not included: it only describes the files these records name.
+pub(crate) fn record_references(conn: &Connection) -> AppResult<Vec<String>> {
+    let mut out = Vec::<String>::new();
+    // Registration images per vehicle exist from schema v3 on.
+    let vehicle_columns: Vec<String> = {
+        let mut stmt = conn.prepare("PRAGMA table_info(employee_vehicles)")?;
+        let columns = stmt.query_map([], |r| r.get::<_, String>(1))?.collect::<rusqlite::Result<_>>()?;
+        columns
+    };
+    for column in ["annual_front_path", "annual_back_path"] {
+        if vehicle_columns.iter().any(|name| name == column) {
+            let mut stmt = conn.prepare(&format!("SELECT {column} FROM employee_vehicles WHERE {column} IS NOT NULL"))?;
+            out.extend(stmt.query_map([], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?);
+        }
+    }
+    for query in [
+        "SELECT logo_path FROM company_config WHERE logo_path IS NOT NULL",
+        "SELECT photo_path FROM employees WHERE photo_path IS NOT NULL",
+        "SELECT civil_id_front_path FROM employees WHERE civil_id_front_path IS NOT NULL",
+        "SELECT civil_id_back_path FROM employees WHERE civil_id_back_path IS NOT NULL",
+        "SELECT residence_card_front_path FROM employees WHERE residence_card_front_path IS NOT NULL",
+        "SELECT residence_card_back_path FROM employees WHERE residence_card_back_path IS NOT NULL",
+        "SELECT airport_badge_front_path FROM employees WHERE airport_badge_front_path IS NOT NULL",
+        "SELECT airport_badge_back_path FROM employees WHERE airport_badge_back_path IS NOT NULL",
+        "SELECT ministry_badge_front_path FROM employees WHERE ministry_badge_front_path IS NOT NULL",
+        "SELECT ministry_badge_back_path FROM employees WHERE ministry_badge_back_path IS NOT NULL",
+        "SELECT national_card_front_path FROM employee_spouses WHERE national_card_front_path IS NOT NULL",
+        "SELECT national_card_back_path FROM employee_spouses WHERE national_card_back_path IS NOT NULL",
+        "SELECT national_card_front_path FROM employee_family_members WHERE national_card_front_path IS NOT NULL",
+        "SELECT national_card_back_path FROM employee_family_members WHERE national_card_back_path IS NOT NULL",
+        "SELECT file_path FROM employee_attachments",
+        "SELECT file_path FROM general_docs WHERE file_path IS NOT NULL",
+        "SELECT file_path FROM general_doc_attachments",
+        "SELECT file_path FROM outgoing_doc_attachments",
+    ] {
+        let mut stmt = conn.prepare(query)?;
+        out.extend(stmt.query_map([], |row| row.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?);
+    }
+    for query in [
+        "SELECT attachment_paths FROM employees",
+        "SELECT passport_attachment_paths FROM employees",
+        "SELECT ration_card_attachment_paths FROM employees",
+    ] {
+        let mut stmt = conn.prepare(query)?;
+        for json in stmt.query_map([], |row| row.get::<_, Option<String>>(0))? {
+            if let Some(json) = json? {
+                let paths: Vec<String> = serde_json::from_str(&json)
+                    .map_err(|_| AppError::Validation("Backup contains invalid attachment metadata".into()))?;
+                out.extend(paths);
+            }
+        }
+    }
+    Ok(out)
+}
+
 pub(crate) fn validate_backup_references(database_path: &Path, staging: &Path) -> AppResult<()> {
     validate_backup_references_with(database_path, &|relative| staging.join("Data").join(relative).is_file())
 }
@@ -3445,55 +3506,7 @@ pub(crate) fn validate_backup_references_with(database_path: &Path, present: &dy
         let mut stmt = conn.prepare("SELECT stored_path FROM document_metadata WHERE parent_path IS NOT NULL")?;
         references.extend(stmt.query_map([], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?);
     }
-    // Registration images per vehicle exist from schema v3 on.
-    let vehicle_columns: Vec<String> = {
-        let mut stmt = conn.prepare("PRAGMA table_info(employee_vehicles)")?;
-        let columns = stmt.query_map([], |r| r.get::<_, String>(1))?.collect::<rusqlite::Result<_>>()?;
-        columns
-    };
-    for column in ["annual_front_path", "annual_back_path"] {
-        if vehicle_columns.iter().any(|name| name == column) {
-            let mut stmt = conn.prepare(&format!("SELECT {column} FROM employee_vehicles WHERE {column} IS NOT NULL"))?;
-            references.extend(stmt.query_map([], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?);
-        }
-    }
-    for query in [
-        "SELECT logo_path FROM company_config WHERE logo_path IS NOT NULL",
-        "SELECT photo_path FROM employees WHERE photo_path IS NOT NULL",
-        "SELECT civil_id_front_path FROM employees WHERE civil_id_front_path IS NOT NULL",
-        "SELECT civil_id_back_path FROM employees WHERE civil_id_back_path IS NOT NULL",
-        "SELECT residence_card_front_path FROM employees WHERE residence_card_front_path IS NOT NULL",
-        "SELECT residence_card_back_path FROM employees WHERE residence_card_back_path IS NOT NULL",
-        "SELECT airport_badge_front_path FROM employees WHERE airport_badge_front_path IS NOT NULL",
-        "SELECT airport_badge_back_path FROM employees WHERE airport_badge_back_path IS NOT NULL",
-        "SELECT ministry_badge_front_path FROM employees WHERE ministry_badge_front_path IS NOT NULL",
-        "SELECT ministry_badge_back_path FROM employees WHERE ministry_badge_back_path IS NOT NULL",
-        "SELECT national_card_front_path FROM employee_spouses WHERE national_card_front_path IS NOT NULL",
-        "SELECT national_card_back_path FROM employee_spouses WHERE national_card_back_path IS NOT NULL",
-        "SELECT national_card_front_path FROM employee_family_members WHERE national_card_front_path IS NOT NULL",
-        "SELECT national_card_back_path FROM employee_family_members WHERE national_card_back_path IS NOT NULL",
-        "SELECT file_path FROM employee_attachments",
-        "SELECT file_path FROM general_docs WHERE file_path IS NOT NULL",
-        "SELECT file_path FROM general_doc_attachments",
-        "SELECT file_path FROM outgoing_doc_attachments",
-    ] {
-        let mut stmt = conn.prepare(query)?;
-        references.extend(stmt.query_map([], |row| row.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?);
-    }
-    for query in [
-        "SELECT attachment_paths FROM employees",
-        "SELECT passport_attachment_paths FROM employees",
-        "SELECT ration_card_attachment_paths FROM employees",
-    ] {
-        let mut stmt = conn.prepare(query)?;
-        for json in stmt.query_map([], |row| row.get::<_, Option<String>>(0))? {
-            if let Some(json) = json? {
-                let paths: Vec<String> = serde_json::from_str(&json)
-                    .map_err(|_| AppError::Validation("Backup contains invalid attachment metadata".into()))?;
-                references.extend(paths);
-            }
-        }
-    }
+    references.extend(record_references(&conn)?);
     for reference in references {
         let relative = crate::files::safe_relative_path(&reference)?;
         if !present(&relative) {
