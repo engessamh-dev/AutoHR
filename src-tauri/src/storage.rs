@@ -692,7 +692,9 @@ mod tests {
         assert!(message(&old.join("Data")).contains("اخترت مجلد المرفقات"));
         assert!(message(&env.root.join("empty")).contains(DATABASE_FILE));
         assert!(message(&data).contains("مجلد البيانات الحالي"));
-        assert!(message(Path::new("/")).contains("قرصًا كاملًا"));
+        // The drive the test folder is on: «D:\» on Windows, «/» elsewhere.
+        let drive = env.root.ancestors().last().unwrap();
+        assert!(message(drive).contains("قرصًا كاملًا"));
         let no_attachments = env.root.join("only-db");
         std::fs::create_dir_all(&no_attachments).unwrap();
         std::fs::copy(old.join(DATABASE_FILE), no_attachments.join(DATABASE_FILE)).unwrap();
