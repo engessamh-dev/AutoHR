@@ -469,7 +469,8 @@ export async function renderReports(container) {
   window.autohrCanLeaveCurrentScreen = null;
   const [employees, company] = await Promise.all([api.listEmployees(), api.getCompanyConfig().catch(() => null), loadAlertRules()]);
   const alertsById = new Map();
-  buildDocumentAlerts(employees).forEach(alert => alertsById.set(alert.employeeId, [...(alertsById.get(alert.employeeId) ?? []), alert]));
+  // The report is about the employees' own documents; family members' cards are left out.
+  buildDocumentAlerts(employees).filter(alert => !alert.family).forEach(alert => alertsById.set(alert.employeeId, [...(alertsById.get(alert.employeeId) ?? []), alert]));
   const employeeRows = employees.map(employee => reportRow(employee, company, alertsById.get(employee.id) ?? []));
   // «صف لكل مركبة»: one row for each vehicle (with its employee), employees without one left out.
   const vehicleRows = employees.flatMap(employee => parseJsonArray(employee.vehicles).map(vehicle =>

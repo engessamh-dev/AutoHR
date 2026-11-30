@@ -2873,12 +2873,14 @@ pub struct DocumentAlertRule {
 
 /// The document types the alerts cover, with their default reminder days. Each follows the
 /// automatic pattern the settings screen uses: the first alert, halfway, then 7 days before.
-pub const DOCUMENT_ALERT_DEFAULTS: [(&str, &[u32]); 5] = [
+pub const DOCUMENT_ALERT_DEFAULTS: [(&str, &[u32]); 6] = [
     ("national", &[30, 15, 7]),
     ("passport", &[180, 90, 7]),
     ("airport", &[30, 15, 7]),
     ("ministry", &[30, 15, 7]),
     ("vehicle", &[30, 15, 7]),
+    // The national cards of the employee's spouses and family members («أسرة»).
+    ("family", &[30, 15, 7]),
 ];
 pub const DOCUMENT_ALERT_MAX_DAYS: u32 = 730;
 pub const DOCUMENT_ALERT_MAX_REMINDERS: usize = 6;

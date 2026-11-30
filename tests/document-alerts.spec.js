@@ -212,3 +212,35 @@ test("email alerts: tested before turned on, then sends and lists employees with
   await page.locator("#btn-run-email").click();
   if (process.env.EMAIL_SHOTS) await page.screenshot({ path: `${process.env.EMAIL_SHOTS}/2-tested-and-on.png`, fullPage: true });
 });
+
+// «أسرة»: the national cards of spouses and family members follow their own reminder days, are
+// marked with the violet «أسرة» chip, and have their own filter.
+test("family members' national cards: own rule, «أسرة» chip and filter", async ({ page }) => {
+  const result = await page.evaluate(async ({ soon, later, far }) => {
+    const { buildDocumentAlerts, alertRows } = await import("/src/screens/document-alerts.js");
+    const employees = [{
+      id: 1, is_active: 1, full_name: "أحمد", gender: "ذكر",
+      spouses: JSON.stringify([{ name: "زينب محمد", gender: "أنثى", expiry_date: soon }]),
+      family_members: JSON.stringify([{ name: "علي", relation: "ابن", expiry_date: later }, { name: "فاطمة", relation: "أم", expiry_date: far }]),
+    }];
+    const on = [{ key: "family", enabled: true, days: [30] }];
+    const alerts = buildDocumentAlerts(employees, on);
+    const holder = document.createElement("tbody");
+    holder.innerHTML = alertRows(alerts);
+    return {
+      alerts: alerts.map(a => ({ name: a.documentName, relation: a.family?.relation, who: a.family?.name })),
+      chips: holder.querySelectorAll(".family-chip").length,
+      rows: holder.querySelectorAll(".alert-row.is-family").length,
+      text: holder.querySelector(".family-alert")?.textContent.replace(/\s+/g, " ").trim(),
+      off: buildDocumentAlerts(employees, [{ key: "family", enabled: false, days: [30] }]).length,
+    };
+  }, { soon: inDays(4), later: inDays(20), far: inDays(200) });
+  expect(result.alerts).toEqual([
+    { name: "البطاقة الوطنية", relation: "زوجة", who: "زينب محمد" },
+    { name: "البطاقة الوطنية", relation: "ابن", who: "علي" },
+  ]);
+  expect(result.chips).toBe(2);
+  expect(result.rows).toBe(2);
+  expect(result.text).toBe("أسرة البطاقة الوطنية — زوجة: زينب محمد");
+  expect(result.off).toBe(0);
+});

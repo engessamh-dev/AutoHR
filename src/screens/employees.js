@@ -179,7 +179,13 @@ function filtered() {
 /** The list's «المستمسكات» column: what has expired or is close to expiry, by the reminder settings. */
 function documentsCell(employee, alertsById) {
   if (!employee.is_active) return `<span class="emp-doc-cell is-none">—</span>`;
-  const alerts = alertsById.get(employee.id) ?? [];
+  const all = alertsById.get(employee.id) ?? [];
+  const family = all.filter(a => a.family);
+  const alerts = all.filter(a => !a.family);
+  const familyChip = family.length
+    ? `<span class="family-chip" title="${escHtml(family.map(a => `${a.documentName} (${a.family.relation}: ${a.family.name}): ${a.expired ? "منتهية في" : "تنتهي في"} ${formatDate(a.expiryDate)}`).join("\n"))}">أسرة${family.length > 1 ? ` ${family.length}` : ""}</span>`
+    : "";
+  if (!alerts.length && family.length) return `<span class="emp-doc-cell is-ok"><span class="emp-dot ok" aria-hidden="true"></span>سليمة${familyChip}</span>`;
   const expired = alerts.filter(a => a.expired).length;
   const soon = alerts.length - expired;
   if (!alerts.length) return `<span class="emp-doc-cell is-ok"><span class="emp-dot ok" aria-hidden="true"></span>سليمة</span>`;
@@ -189,7 +195,7 @@ function documentsCell(employee, alertsById) {
     soon && `<span class="emp-doc-tag warn">${label(soon, "ينتهي قريبًا")}</span>`,
   ].filter(Boolean).join(`<span class="emp-doc-sep" aria-hidden="true">·</span>`);
   const names = alerts.map(a => `${a.documentName}: ${a.expired ? "منتهي في" : "ينتهي في"} ${formatDate(a.expiryDate)}`).join("\n");
-  return `<span class="emp-doc-cell" title="${escHtml(names)}"><span class="emp-dot ${expired ? "bad" : "warn"}" aria-hidden="true"></span>${parts}</span>`;
+  return `<span class="emp-doc-cell" title="${escHtml(names)}"><span class="emp-dot ${expired ? "bad" : "warn"}" aria-hidden="true"></span>${parts}${familyChip}</span>`;
 }
 
 function renderTable({ keepVisibleRows = false } = {}) {
@@ -1021,7 +1027,7 @@ function vehicleSummary({ brand, type, color, plate }) {
  *  card, with the national card's reminder days from the settings. Nothing while it is valid. */
 function cardExpiryPill(record) {
   if (!record?.expiry_date) return "";
-  const status = documentStatus({ values: [record.civil_id], expiry: record.expiry_date, maxDays: alertWindowDays("national"), attached: 0, expected: 0 });
+  const status = documentStatus({ values: [record.civil_id], expiry: record.expiry_date, maxDays: alertWindowDays("family"), attached: 0, expected: 0 });
   return ["bad", "warn"].includes(status.tone) ? `<span class="emp-pill ${status.tone}" title="نفاذ البطاقة الوطنية: ${formatDate(record.expiry_date)}">البطاقة: ${status.label}</span>` : "";
 }
 
@@ -1775,6 +1781,7 @@ function handlePanelUiClick(event) {
 
 // ── Panel render ────────────────────────────────────────────────────────────
 function renderPanel(emp) {
+  const familyAlerts = buildDocumentAlerts([{ ...emp, is_active: 1 }]).filter(alert => alert.family);
   const panel = document.getElementById("emp-panel");
   const isNew = !emp;
   const draft = _panelDraft ?? emp ?? {};
@@ -1805,7 +1812,8 @@ function renderPanel(emp) {
           background:${_activeTab===t.id ? "var(--ui-accent-soft)" : "transparent"};
           color:${_activeTab===t.id ? "var(--ui-accent)" : "var(--ui-text-muted)"};
           font-weight:${_activeTab===t.id ? "700" : "400"}">
-          ${t.label}<span class="emp-tab-count" data-count-for="${t.id}" hidden></span>
+          ${t.label}<span class="emp-tab-count" data-count-for="${t.id}" hidden></span>${t.id === "family" && familyAlerts.length
+            ? `<span class="family-chip family-tab-chip" title="بطاقات أفراد الأسرة التي قاربت على النفاذ أو انتهت">${familyAlerts.length} تنبيه</span>` : ""}
         </button>`).join("")}
     </div>
 
