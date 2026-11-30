@@ -432,6 +432,19 @@ function printReport(rows, fields) {
   return pages.length;
 }
 
+async function downloadWord(rows, fields) {
+  const destination = await save({
+    title: "حفظ تقرير الموظفين بصيغة Word",
+    defaultPath: `تقرير الموظفين ${localIsoDate()}.docx`,
+    filters: [{ name: "ملف Word", extensions: ["docx"] }],
+  });
+  if (!destination) return;
+  const headers = fields.map(field => field.label);
+  const values = rows.map(row => fields.map(field => displayValue(row, field)));
+  await api.saveReportDocx(destination, headers, values);
+  showToast("تم تصدير التقرير إلى Word بنجاح");
+}
+
 async function downloadExcel(rows, fields) {
   const destination = await save({
     title: "حفظ تقرير الموظفين بصيغة Excel",
@@ -486,6 +499,7 @@ export async function renderReports(container) {
           <button type="button" id="report-save" class="btn-secondary" title="يحفظ الأعمدة والفلاتر ليفتح بها التقرير لاحقاً">حفظ الإعداد</button>
           <button type="button" id="report-reset" class="btn-secondary">استعادة الافتراضي</button>
           <button type="button" id="report-print" class="btn-secondary">طباعة</button>
+          <button type="button" id="report-word" class="btn-secondary" title="ملف Word يمكن تعديله، فيه جدول الموظفين فقط">تصدير Word</button>
           <button type="button" id="report-excel" class="btn-primary">تصدير Excel</button>
         </div>
       </div>
@@ -674,6 +688,15 @@ export async function renderReports(container) {
       await downloadExcel(report.chosen, report.fields);
     } catch (error) {
       showToast(typeof error === "string" ? error : error?.message ?? "تعذر تصدير Excel", "error");
+    }
+  });
+  $("#report-word").addEventListener("click", async () => {
+    const report = current();
+    if (!readyToOutput(report)) return;
+    try {
+      await downloadWord(report.chosen, report.fields);
+    } catch (error) {
+      showToast(typeof error === "string" ? error : error?.message ?? "تعذر تصدير Word", "error");
     }
   });
   $("#report-print").addEventListener("click", async () => {

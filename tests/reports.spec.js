@@ -23,8 +23,8 @@ async function openReports(page, employees, { storage = {}, company } = {}) {
       if (command === "cmd_list_employees") return JSON.parse(JSON.stringify(employees));
       if (command === "cmd_get_company_config") return company ?? { company_name: "الشركة", department_name: "قسم الإعدادات", division_name: "شعبة الإعدادات" };
       if (command === "cmd_get_document_alert_rules") return null;
-      if (command === "cmd_save_report_xlsx" || command === "cmd_audit_report_print") { window.calls.push({ command, args }); return null; }
-      if (command === "plugin:dialog|save") { window.calls.push({ command, args }); return "C:\\report.xlsx"; }
+      if (command === "cmd_save_report_xlsx" || command === "cmd_save_report_docx" || command === "cmd_audit_report_print") { window.calls.push({ command, args }); return null; }
+      if (command === "plugin:dialog|save") { window.calls.push({ command, args }); return args?.options?.defaultPath?.endsWith(".docx") ? "C:\\report.docx" : "C:\\report.xlsx"; }
       return original(command, args);
     };
   }, { employees, storage, company });
@@ -183,4 +183,21 @@ test("the printed report (and PDF) holds only the employees table: no logo, titl
     return { images: body.querySelectorAll("img").length, headers: body.querySelectorAll("header, h1, .meta").length, firstChild: body.firstElementChild.tagName, rows: body.querySelectorAll("tbody tr").length };
   });
   expect(printed).toEqual({ images: 0, headers: 0, firstChild: "SECTION", rows: 1 });
+});
+
+test("Word export sends the same table the print shows, with an Arabic file name", async ({ page }) => {
+  await openReports(page, [person(1), person(2, { is_active: 1 })]);
+  await columns(page, ["full_name", "phone"]);
+  await page.locator("#report-word").click();
+  await expect.poll(() => page.evaluate(() => window.calls.filter(c => c.command === "cmd_save_report_docx").length)).toBe(1);
+  const { dialog, saved } = await page.evaluate(() => ({
+    dialog: window.calls.find(c => c.command === "plugin:dialog|save").args,
+    saved: window.calls.find(c => c.command === "cmd_save_report_docx").args,
+  }));
+  expect(JSON.stringify(dialog)).toContain(".docx");
+  expect(JSON.stringify(dialog)).toContain("تقرير الموظفين");
+  expect(saved.destinationPath).toBe("C:\\report.docx");
+  expect(saved.rows.length).toBe(2);
+  expect(saved.headers.length).toBe(2);
+  expect(saved.rows[0]).toContain("07700000000");
 });
