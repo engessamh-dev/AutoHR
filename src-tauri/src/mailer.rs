@@ -284,7 +284,9 @@ pub fn stage_for(days: &[i64], days_left: i64) -> Option<String> {
 
 /// Every document of an active employee that is due for its email today and was not emailed
 /// for this expiry date.
-pub fn collect_due(conn: &Connection, today: NaiveDate) -> AppResult<Vec<DueEmail>> {
+/// With `include_sent` (the manual «فحص وإرسال الآن»), documents already emailed for their current
+/// reminder are listed too.
+pub fn collect_due(conn: &Connection, today: NaiveDate, include_sent: bool) -> AppResult<Vec<DueEmail>> {
     ensure_table(conn)?;
     let rules = get_document_alert_rules(conn)?;
     let columns = EMPLOYEE_DOCUMENTS.iter().map(|(_, column, _)| *column).collect::<Vec<_>>().join(",");
@@ -343,7 +345,7 @@ pub fn collect_due(conn: &Connection, today: NaiveDate) -> AppResult<Vec<DueEmai
         let already: Option<i64> = conn
             .query_row("SELECT 1 FROM email_alert_sent WHERE doc_key=?1", params![doc_key], |r| r.get(0))
             .optional()?;
-        if already.is_some() { continue; }
+        if already.is_some() && !include_sent { continue; }
         let email = email.map(|e| e.trim().to_string()).filter(|e| valid_email(e));
         due.push(DueEmail { key: doc_key, employee_id, employee_name, email, document_name, expiry_date, days_left, stage, first });
     }
@@ -540,9 +542,20 @@ fn send_test_with(
     }
 }
 
-/// Sends the due emails. Quietly does nothing when the option is off or the account is not set.
+/// The automatic check: sends each reminder once. Quietly does nothing when the option is off or
+/// the account is not tested.
 pub fn run(conn: &Connection, today: NaiveDate) -> AppResult<EmailRunSummary> {
-    run_with(conn, today, |account, due, subject, text, html| {
+    run_with(conn, today, None, |account, due, subject, text, html| {
+        send_one(account, due.email.as_deref().unwrap_or_default(), &due.employee_name, subject, text, html)
+    })
+}
+
+/// «فحص وإرسال الآن»: sends every document at its current reminder, each time it is pressed, even
+/// when already emailed. These sends are not recorded as the reminder having gone out, so the
+/// automatic reminders still follow their own schedule.
+pub fn run_manual(conn: &Connection, username: &str, today: NaiveDate) -> AppResult<EmailRunSummary> {
+    assert_permission(conn, username, "settings.manage")?;
+    run_with(conn, today, Some(username), |account, due, subject, text, html| {
         send_one(account, due.email.as_deref().unwrap_or_default(), &due.employee_name, subject, text, html)
     })
 }
@@ -550,6 +563,7 @@ pub fn run(conn: &Connection, today: NaiveDate) -> AppResult<EmailRunSummary> {
 fn run_with(
     conn: &Connection,
     today: NaiveDate,
+    manual_by: Option<&str>,
     mut send: impl FnMut(&Account, &DueEmail, &str, &str, &str) -> Result<(), String>,
 ) -> AppResult<EmailRunSummary> {
     let _running = RUNNING.lock().unwrap_or_else(|e| e.into_inner());
@@ -561,7 +575,7 @@ fn run_with(
     if !is_verified(conn, &account) { return Ok(summary); }
     summary.ran = true;
     let company = company_name(conn);
-    for due in collect_due(conn, today)? {
+    for due in collect_due(conn, today, manual_by.is_some())? {
         let Some(email) = due.email.clone() else {
             summary.skipped_no_email.push(format!("{} — {}", due.employee_name, due.document_name));
             continue;
@@ -569,15 +583,21 @@ fn run_with(
         let (subject, text, html) = compose(&due, &company);
         match send(&account, &due, &subject, &text, &html) {
             Ok(()) => {
-                conn.execute(
-                    "INSERT OR IGNORE INTO email_alert_sent(doc_key,employee_id,email) VALUES(?1,?2,?3)",
-                    params![due.key, due.employee_id, email],
-                )?;
+                if manual_by.is_none() {
+                    conn.execute(
+                        "INSERT OR IGNORE INTO email_alert_sent(doc_key,employee_id,email) VALUES(?1,?2,?3)",
+                        params![due.key, due.employee_id, email],
+                    )?;
+                }
+                let kind = match (manual_by.is_some(), due.first) {
+                    (true, _) => "إرسال يدوي",
+                    (false, true) => "تنبيه أول",
+                    (false, false) => "تذكير",
+                };
                 let details = serde_json::json!({ "note": format!(
-                    "{} إلى {email}: {} — تاريخ النفاذ {}", if due.first { "تنبيه أول" } else { "تذكير" },
-                    due.document_name, due.expiry_date.format("%Y/%m/%d"),
+                    "{kind} إلى {email}: {} — تاريخ النفاذ {}", due.document_name, due.expiry_date.format("%Y/%m/%d"),
                 )});
-                log_activity(conn, "system", "SEND_DOCUMENT_EXPIRY_EMAIL", Some("employee"), Some(due.employee_id),
+                log_activity(conn, manual_by.unwrap_or("system"), "SEND_DOCUMENT_EXPIRY_EMAIL", Some("employee"), Some(due.employee_id),
                     Some(&due.employee_name), Some(&details.to_string()));
                 summary.sent += 1;
             }
@@ -643,7 +663,7 @@ mod tests {
         employee(&conn, "E1", "سيف ناظم", Some("saif@example.com"), Some("2026-12-10"), None);
         let settings = get_settings(&conn).unwrap();
         assert!(!settings.enabled);
-        let summary = run_with(&conn, day("2026-11-30"), |_, _, _, _, _| panic!("must not send")).unwrap();
+        let summary = run_with(&conn, day("2026-11-30"), None, |_, _, _, _, _| panic!("must not send")).unwrap();
         assert!(!summary.ran);
     }
 
@@ -668,7 +688,7 @@ mod tests {
         let id = employee(&conn, "E1", "سيف ناظم", Some("saif@example.com"), None, Some("2026-12-30"));
         let subjects = std::cell::RefCell::new(Vec::<String>::new());
         let check = |today: &str| {
-            run_with(&conn, day(today), |_, _, subject, _, _| { subjects.borrow_mut().push(subject.to_string()); Ok(()) }).unwrap().sent
+            run_with(&conn, day(today), None, |_, _, subject, _, _| { subjects.borrow_mut().push(subject.to_string()); Ok(()) }).unwrap().sent
         };
         assert_eq!(check("2026-11-20"), 0); // 40 days: not yet
         assert_eq!(check("2026-11-30"), 1); // 30 days: first alert
@@ -699,7 +719,7 @@ mod tests {
         let conn = conn();
         enable(&conn);
         employee(&conn, "E1", "سيف", Some("saif@example.com"), None, Some("2026-12-05"));
-        let due = collect_due(&conn, day("2026-11-30")).unwrap();
+        let due = collect_due(&conn, day("2026-11-30"), false).unwrap();
         assert_eq!(due[0].stage, "r7");
         assert!(due[0].first);
     }
@@ -710,7 +730,7 @@ mod tests {
         enable(&conn);
         employee(&conn, "E1", "مريم علي", None, Some("2026-12-10"), None);
         employee(&conn, "E2", "حسن كريم", Some("not-an-email"), None, Some("2026-12-05"));
-        let summary = run_with(&conn, day("2026-11-30"), |_, _, _, _, _| panic!("no address")).unwrap();
+        let summary = run_with(&conn, day("2026-11-30"), None, |_, _, _, _, _| panic!("no address")).unwrap();
         assert_eq!(summary.sent, 0);
         assert_eq!(summary.skipped_no_email.len(), 2);
         assert!(summary.skipped_no_email.iter().any(|s| s.contains("مريم علي") && s.contains("جواز السفر")));
@@ -722,14 +742,14 @@ mod tests {
         enable(&conn);
         employee(&conn, "E1", "سيف ناظم", Some("saif@example.com"), Some("2026-12-10"), None);
         for _ in 0..3 {
-            let summary = run_with(&conn, day("2026-11-30"), |_, _, _, _, _| Err("no internet".into())).unwrap();
+            let summary = run_with(&conn, day("2026-11-30"), None, |_, _, _, _, _| Err("no internet".into())).unwrap();
             assert_eq!(summary.failed, 1);
         }
         let failures: i64 = conn.query_row("SELECT COUNT(*) FROM activity_log WHERE action='SEND_DOCUMENT_EXPIRY_EMAIL' AND result='Failure'", [], |r| r.get(0)).unwrap();
         assert_eq!(failures, 1);
         assert_eq!(get_settings(&conn).unwrap().last_error.as_deref(), Some("no internet"));
         // Back online: sent, and the error is cleared.
-        assert_eq!(run_with(&conn, day("2026-11-30"), |_, _, _, _, _| Ok(())).unwrap().sent, 1);
+        assert_eq!(run_with(&conn, day("2026-11-30"), None, |_, _, _, _, _| Ok(())).unwrap().sent, 1);
         assert_eq!(get_settings(&conn).unwrap().last_error, None);
     }
 
@@ -745,7 +765,7 @@ mod tests {
         conn.execute("UPDATE employees SET is_active=0 WHERE id=?1", params![inactive]).unwrap();
         employee(&conn, "E3", "زينب", Some("c@example.com"), None, Some("2025-01-01"));
         let recent = employee(&conn, "E4", "نور", Some("d@example.com"), None, Some("2026-11-20"));
-        let due = collect_due(&conn, day("2026-11-30")).unwrap();
+        let due = collect_due(&conn, day("2026-11-30"), false).unwrap();
         assert_eq!(due.len(), 1);
         assert_eq!(due[0].employee_id, recent);
         assert_eq!(due[0].days_left, -10);
@@ -761,7 +781,7 @@ mod tests {
         enable(&conn);
         let id = employee(&conn, "E1", "سيف", Some("a@example.com"), None, None);
         conn.execute("INSERT INTO employee_vehicles(employee_id,plate,expiry_date) VALUES(?1,'12345 بغداد','2026-12-15')", params![id]).unwrap();
-        let due = collect_due(&conn, day("2026-11-30")).unwrap();
+        let due = collect_due(&conn, day("2026-11-30"), false).unwrap();
         assert_eq!(due.len(), 1);
         assert!(due[0].document_name.contains("12345"));
     }
@@ -815,7 +835,7 @@ mod tests {
         // Changed behind the screen's back (for example a restored backup): nothing is sent.
         set_setting(&conn, KEY_HOST, "smtp.other.com").unwrap();
         assert!(!get_settings(&conn).unwrap().verified);
-        let summary = run_with(&conn, day("2026-11-30"), |_, _, _, _, _| panic!("not tested")).unwrap();
+        let summary = run_with(&conn, day("2026-11-30"), None, |_, _, _, _, _| panic!("not tested")).unwrap();
         assert!(!summary.ran);
     }
 
@@ -865,6 +885,28 @@ mod tests {
         assert!(received.contains("To: essam@example.com"));
         assert!(received.contains("Subject: =?utf-8?"));
         assert!(received.contains("text/html"));
+    }
+
+
+    #[test]
+    fn the_manual_check_sends_every_time_without_holding_back_the_automatic_reminders() {
+        let conn = conn();
+        enable(&conn);
+        employee(&conn, "E1", "سيف", Some("saif@example.com"), None, Some("2026-12-30"));
+        // Not allowed without the settings permission.
+        assert!(run_manual(&conn, "mailviewer", day("2026-11-30")).is_err());
+        // Pressed twice: two emails, logged under the user who pressed.
+        for _ in 0..2 {
+            let summary = run_with(&conn, day("2026-11-30"), Some("mailadmin"), |_, _, _, _, _| Ok(())).unwrap();
+            assert_eq!(summary.sent, 1);
+        }
+        let manual: i64 = conn.query_row("SELECT COUNT(*) FROM activity_log WHERE action='SEND_DOCUMENT_EXPIRY_EMAIL' AND username='mailadmin'", [], |r| r.get(0)).unwrap();
+        assert_eq!(manual, 2);
+        // The automatic first alert still goes, once.
+        assert_eq!(run_with(&conn, day("2026-11-30"), None, |_, _, _, _, _| Ok(())).unwrap().sent, 1);
+        assert_eq!(run_with(&conn, day("2026-11-30"), None, |_, _, _, _, _| panic!("twice")).unwrap().sent, 0);
+        // And the manual check still sends after it.
+        assert_eq!(run_with(&conn, day("2026-11-30"), Some("mailadmin"), |_, _, _, _, _| Ok(())).unwrap().sent, 1);
     }
 
 }

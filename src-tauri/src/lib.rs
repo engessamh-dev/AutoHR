@@ -1096,15 +1096,19 @@ async fn cmd_send_test_email(state: State<'_, DbState>, sess: State<'_, SessionS
     .await
     .map_err(|error| AppError::Other(error.to_string()))?
 }
-/// Emails the employees whose documents reached their first reminder (once per expiry date).
-/// Any signed-in session triggers it; it does nothing while the option is off.
+/// Emails the employees whose documents reached a reminder. The automatic check (any signed-in
+/// session) sends each reminder once; the manual one sends every time. Nothing while the option is off.
 #[tauri::command]
-async fn cmd_run_document_alert_emails(sess: State<'_, SessionState>) -> Result<mailer::EmailRunSummary, AppError> {
-    if session_identity(&sess).is_err() { return Ok(mailer::EmailRunSummary::default()); }
+async fn cmd_run_document_alert_emails(sess: State<'_, SessionState>, manual: Option<bool>) -> Result<mailer::EmailRunSummary, AppError> {
+    let Ok(user) = session_identity(&sess) else { return Ok(mailer::EmailRunSummary::default()) };
+    // «فحص وإرسال الآن» (settings.manage) sends every time; the automatic check once per reminder.
+    let manual = manual.unwrap_or(false);
+    if manual { session_user(&sess)?; }
     tauri::async_runtime::spawn_blocking(move || {
         if !db::db_path().is_file() { return Ok(mailer::EmailRunSummary::default()); }
         let conn = db::open_existing().map_err(AppError::from)?;
-        mailer::run(&conn, chrono::Local::now().date_naive())
+        let today = chrono::Local::now().date_naive();
+        if manual { mailer::run_manual(&conn, &user, today) } else { mailer::run(&conn, today) }
     })
     .await
     .map_err(|error| AppError::Other(error.to_string()))?

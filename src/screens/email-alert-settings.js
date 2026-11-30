@@ -37,7 +37,7 @@ function summaryHtml(summary) {
   if (!summary) return "";
   if (!summary.ran) return `<p class="settings-status-line">التنبيه بالبريد متوقف أو حساب البريد غير مكتمل، فلم يُرسل شيء.</p>`;
   const lines = [];
-  lines.push(summary.sent ? `أُرسلت ${arCount(summary.sent, MESSAGE)}.` : "لا توجد رسائل جديدة مستحقة الآن.");
+  lines.push(summary.sent ? `أُرسلت ${arCount(summary.sent, MESSAGE)}.` : "لا توجد مستمسكات بلغت موعد تنبيه الآن.");
   if (summary.error) lines.push(`<span class="text-red-400">${escHtml(summary.error)}</span>`);
   const skipped = summary.skipped_no_email ?? [];
   return `
@@ -118,7 +118,7 @@ export async function renderEmailAlertSettings(panel) {
           <div class="settings-block-foot">
             <button id="btn-save-email" type="button" class="btn-secondary">حفظ</button>
             <button id="btn-run-email" type="button" class="btn-secondary whitespace-nowrap" ${settings.enabled ? "" : "disabled"}
-              title="يفحص المستمسكات الآن ويرسل الرسائل المستحقة فقط">فحص وإرسال الآن</button>
+              title="يرسل الآن رسالة لكل مستمسك بلغ موعد تنبيه، في كل ضغطة، ولا يؤثر على مواعيد التذكير التلقائية">فحص وإرسال الآن</button>
           </div>
           <div id="email-run-summary">${summaryHtml(lastSummary)}</div>
         </div>
@@ -208,7 +208,7 @@ export async function renderEmailAlertSettings(panel) {
 
     panel.querySelector("#btn-run-email").addEventListener("click", event => busy(event.currentTarget, async () => {
       try {
-        lastSummary = await api.runDocumentAlertEmails();
+        lastSummary = await api.runDocumentAlertEmails(true);
         settings = await api.getEmailAlertSettings();
         showError("");
         render();
