@@ -30,7 +30,8 @@ const KEY_USERNAME: &str = "email_alerts_smtp_username";
 const KEY_PASSWORD: &str = "email_alerts_smtp_password";
 const KEY_FROM: &str = "email_alerts_from_address";
 const KEY_FROM_NAME: &str = "email_alerts_from_name";
-/// The sender name and signature of every email, unless another sender name is set in Settings.
+/// The sender name of every email, unless another one is set in Settings, and the signature.
+pub const SENDER_NAME: &str = "CNSArch";
 pub const SYSTEM_NAME: &str = "نظام الأرشفة الإلكتروني وإدارة معلومات الموظفين";
 const KEY_LAST_RUN: &str = "email_alerts_last_run";
 const KEY_LAST_ERROR: &str = "email_alerts_last_error";
@@ -395,7 +396,7 @@ pub fn compose(due: &DueEmail, company: &str) -> (String, String, String) {
     };
     let greeting = format!("السيد/ة {} المحترم/ة،", due.employee_name);
     let request = "يرجى المباشرة بتجديده وتزويد مدير النظام بنسخة من المستمسك الجديد.";
-    let signature = if company.trim().is_empty() { SYSTEM_NAME.to_string() } else { format!("{SYSTEM_NAME}\n{}", company.trim()) };
+    let signature = if company.trim().is_empty() { format!("{SENDER_NAME}\n{SYSTEM_NAME}") } else { format!("{SENDER_NAME}\n{SYSTEM_NAME}\n{}", company.trim()) };
     let footer = "هذه رسالة تلقائية، يرجى عدم الرد عليها.";
     let text = format!("{greeting}\n\n{status}\n{request}\n\nمع التقدير،\n{signature}\n\n{footer}\n");
     let html = format!(
@@ -403,7 +404,9 @@ pub fn compose(due: &DueEmail, company: &str) -> (String, String, String) {
          <body dir=\"rtl\" style=\"font-family:Tahoma,Arial,sans-serif;font-size:15px;line-height:1.9;color:#1f2937;text-align:right\">\
          <p>{}</p><p><strong>{}</strong><br>{}</p><p>مع التقدير،<br>{}</p>\
          <p style=\"color:#6b7280;font-size:12px\">{}</p></body></html>",
-        escape_html(&greeting), escape_html(&status), escape_html(request), escape_html(&signature).replace('\n', "<br>"), escape_html(footer),
+        escape_html(&greeting), escape_html(&status), escape_html(request), signature.lines().enumerate()
+            .map(|(i, line)| if i == 0 { format!("<strong>{}</strong>", escape_html(line)) } else { escape_html(line) })
+            .collect::<Vec<_>>().join("<br>"), escape_html(footer),
     );
     (subject, text, html)
 }
@@ -515,7 +518,7 @@ fn send_one(account: &Account, to: &str, to_name: &str, subject: &str, text: &st
 fn build_message(account: &Account, to: &str, to_name: &str, subject: &str, text: &str, html: &str) -> Result<lettre::Message, String> {
     use lettre::message::{header::ContentType, Mailbox, MultiPart, SinglePart};
     let from = Mailbox::new(
-        Some(Some(account.from_name.trim()).filter(|n| !n.is_empty()).unwrap_or(SYSTEM_NAME).to_string()),
+        Some(Some(account.from_name.trim()).filter(|n| !n.is_empty()).unwrap_or(SENDER_NAME).to_string()),
         account.from.parse().map_err(|_| "عنوان المرسل غير صحيح".to_string())?,
     );
     let to = Mailbox::new(
@@ -846,7 +849,7 @@ mod tests {
         assert!(subject.contains("انتهت"));
         assert!(text.contains("نور"));
         assert!(html.contains("dir=\"rtl\""));
-        assert!(text.contains(SYSTEM_NAME) && !text.contains("الموارد البشرية"));
+        assert!(text.contains(&format!("{SENDER_NAME}\n{SYSTEM_NAME}")) && text.contains("مدير النظام") && !text.contains("الموارد البشرية"));
     }
 
     #[test]
