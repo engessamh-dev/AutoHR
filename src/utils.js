@@ -6,7 +6,11 @@ import { COMPANY_LOGO } from "./branding.js";
 
 // ── Toast ──────────────────────────────────────────────────────────────────
 let _toastTimer = null;
+/** The duplicate-upload warning's «إلغاء الرفع» (attachments/duplicates.js): the user's choice, not an error. */
+export const DUPLICATE_CANCELLED = "أُلغي رفع الملف لأنه مرفوع سابقاً";
+
 export function showToast(msg, type = "info") {
+  if (type === "error" && msg === DUPLICATE_CANCELLED) type = "info";
   const el  = document.getElementById("toast");
   const txt = document.getElementById("toast-msg");
   if (!el || !txt) return;

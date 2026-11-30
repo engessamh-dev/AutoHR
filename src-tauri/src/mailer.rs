@@ -336,9 +336,11 @@ pub fn collect_due(conn: &Connection, today: NaiveDate, include_sent: bool) -> A
         let first_stage = days.iter().max().map(|day| format!("r{day}")).unwrap_or_default();
         let document_key = format!("{employee_id}:{reference}:{expiry_date}");
         // The first email for this expiry date is the «first alert», whichever reminder it falls on.
-        let prefix = format!("{document_key}#");
+        // Keys from «{document_key}#» up to (not including) «{document_key}$» ('$' follows '#'):
+        // a range the primary-key index answers, instead of reading every row sent so far.
         let any_sent: Option<i64> = conn
-            .query_row("SELECT 1 FROM email_alert_sent WHERE substr(doc_key,1,length(?1))=?1 LIMIT 1", params![prefix], |r| r.get(0))
+            .query_row("SELECT 1 FROM email_alert_sent WHERE doc_key>=?1 AND doc_key<?2 LIMIT 1",
+                params![format!("{document_key}#"), format!("{document_key}$")], |r| r.get(0))
             .optional()?;
         let first = any_sent.is_none() || stage == first_stage;
         let doc_key = format!("{document_key}#{stage}");

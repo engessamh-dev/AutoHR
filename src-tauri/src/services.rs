@@ -2726,7 +2726,7 @@ mod auth_tests {
     #[test]
     fn a_username_that_differs_only_in_letter_case_is_refused_in_arabic() {
         let conn = auth_db();
-        add_users(&conn, &[("admin", "system_admin"), ("hr.clerk", "archive_officer")]);
+        let _ = add_users(&conn, &[("admin", "system_admin"), ("hr.clerk", "archive_officer")]);
         let error = create_user(&conn, "admin", &UserData { username: "HR.Clerk".into(), password: "Tigris7Bridge".into(), role: "viewer".into() }).unwrap_err();
         assert!(matches!(error, AppError::Validation(ref m) if m.contains("موجود")));
         let error = create_user(&conn, "admin", &UserData { username: "أحمد".into(), password: "Tigris7Bridge".into(), role: "viewer".into() }).unwrap_err();
