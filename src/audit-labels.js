@@ -19,6 +19,7 @@ export const ACTIONS = {
   LOGOUT: A("تسجيل خروج", "الدخول"),
   CHANGE_PASSWORD: A("تغيير كلمة المرور", "الدخول"),
   ACCESS_DENIED: A("محاولة بلا صلاحية", "الدخول"),
+  ACCOUNT_LOCKED: A("إيقاف الدخول مؤقتًا بعد محاولات خاطئة", "الدخول"),
 
   CREATE_EMPLOYEE: A("إضافة موظف", "الموظفون"),
   UPDATE_EMPLOYEE: A("تعديل بيانات موظف", "الموظفون"),
@@ -97,6 +98,7 @@ export const ACTIONS = {
 
   INSTALL_UPDATE: A("تثبيت تحديث", "البرنامج"),
   SAVE_HEALTH_REPORT: A("حفظ تقرير الفحص", "البرنامج"),
+  CLEANUP_ORPHAN_ATTACHMENT_RECORDS: A("تنظيف سجلات مرفقات قديمة بلا ملفات", "البرنامج"),
 };
 
 /** Shown only with «إظهار الدخول والمعاينة»: they fill most of the log. Failures always show. */

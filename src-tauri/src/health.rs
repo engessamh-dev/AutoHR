@@ -232,6 +232,42 @@ fn file_area(relative: &str) -> &'static str {
     else { "أخرى" }
 }
 
+fn employee_part_label(folder: &str) -> &'static str {
+    match folder {
+        "NationalCard" => "البطاقة الوطنية",
+        "ResidenceCard" => "بطاقة السكن",
+        "AirportBadge" => "هوية المطار",
+        "MinistryBadge" => "هوية الوزارة",
+        "Passport" => "الجواز",
+        "RationCard" => "البطاقة التموينية",
+        "Photo" => "الصورة الشخصية",
+        "Attachments" => "المرفقات",
+        "Family" => "مستمسكات أفراد الأسرة",
+        "Spouses" => "مستمسكات الزوج/الزوجة",
+        "Vehicles" => "السيارات",
+        _ => "مستمسك",
+    }
+}
+
+/// Where a missing file belongs, by section and record number only (never a name or file name),
+/// so the line can stay in the report sent to support.
+fn file_location(relative: &str) -> String {
+    let normalized = relative.replace('\\', "/");
+    let parts: Vec<&str> = normalized.split('/').collect();
+    match parts.as_slice() {
+        ["Files", "Employees", id, "Documents", folder, ..] => format!("ملفات الموظفين · سجل الموظف {id} · {}", employee_part_label(folder)),
+        ["Files", "Employees", id, folder, _, ..] => format!("ملفات الموظفين · سجل الموظف {id} · {}", employee_part_label(folder)),
+        ["Files", "Employees", id, ..] => format!("ملفات الموظفين · سجل الموظف {id}"),
+        ["Files", "GeneralDocs", id, ..] => format!("أرشيف الوثائق · الوثيقة {id}"),
+        ["Files", "OutgoingDocs", id, ..] => format!("الكتب الصادرة · الكتاب {id}"),
+        ["Branding", ..] => "شعار الجهة".into(),
+        _ => "أخرى".into(),
+    }
+}
+
+/// Most missing files listed one by one; the rest are counted.
+const MISSING_FILES_LISTED: usize = 10;
+
 fn check_files(conn: &Connection) -> HealthItem {
     let stored: Vec<String> = match conn
         .prepare("SELECT stored_path FROM document_metadata")
@@ -240,22 +276,44 @@ fn check_files(conn: &Connection) -> HealthItem {
         Ok(paths) => paths,
         Err(error) => return item("files", "الملفات المرفقة", "fail", vec![format!("تعذر قراءة قائمة الملفات: {error}")]),
     };
+    // Only a file that a record still uses counts. A record left behind by an older release for a
+    // file deleted long ago is not a missing file (see orphan_files.rs). If the records cannot be
+    // read, every file counts, as before.
+    let linked = crate::orphan_files::linked_paths(conn).ok();
+    let is_linked = |relative: &str| linked.as_ref().is_none_or(|set| set.contains(&relative.trim().replace('\\', "/")));
     let mut missing: std::collections::BTreeMap<&'static str, usize> = Default::default();
+    let mut locations: std::collections::BTreeSet<String> = Default::default();
+    let (mut registered, mut leftovers) = (0usize, 0usize);
     for relative in &stored {
+        let linked_here = is_linked(relative);
+        if linked_here { registered += 1; }
         if crate::scanner::effective_path(conn, relative).is_err() {
-            *missing.entry(file_area(relative)).or_default() += 1;
+            if linked_here {
+                *missing.entry(file_area(relative)).or_default() += 1;
+                locations.insert(file_location(relative));
+            } else {
+                leftovers += 1;
+            }
         }
     }
     let total_missing: usize = missing.values().sum();
-    let mut details = vec![format!("عدد الملفات المسجلة: {}", stored.len())];
-    if total_missing == 0 {
+    let mut details = vec![format!("عدد الملفات المسجلة: {registered}")];
+    let status = if total_missing == 0 {
         details.push("كل الملفات موجودة في مجلد البيانات".into());
-        item("files", "الملفات المرفقة", "ok", details)
+        "ok"
     } else {
         details.push(format!("ملفات مفقودة من مجلد البيانات: {total_missing}"));
         details.extend(missing.into_iter().map(|(area, n)| format!("  {area}: {n}")));
-        item("files", "الملفات المرفقة", "warn", details)
+        details.push("أماكنها:".into());
+        let shown = locations.len().min(MISSING_FILES_LISTED);
+        details.extend(locations.iter().take(shown).map(|place| format!("  {place}")));
+        if locations.len() > shown { details.push(format!("  و{} غيرها", locations.len() - shown)); }
+        "warn"
+    };
+    if leftovers > 0 {
+        details.push(format!("سجلات قديمة لملفات محذوفة لا يستخدمها أي سجل: {leftovers} (يحذفها البرنامج عند التشغيل التالي)"));
     }
+    item("files", "الملفات المرفقة", status, details)
 }
 
 fn days_since(timestamp: &str) -> Option<i64> {
@@ -350,6 +408,7 @@ fn failure_label(action: &str, reason: Option<&str>) -> String {
         ("LOGIN", Some("Account temporarily locked")) => "محاولات دخول أثناء قفل الحساب مؤقتًا".into(),
         ("LOGIN", Some("Account modified outside the program")) => "محاولات دخول بحساب عُدّل من خارج البرنامج".into(),
         ("LOGIN", _) => "محاولات دخول فاشلة".into(),
+        ("ACCOUNT_LOCKED", _) => "مرات إيقاف الدخول مؤقتًا بعد محاولات خاطئة متتالية".into(),
         ("ACCESS_DENIED", _) => "محاولات فتح صفحة أو تنفيذ عملية بدون صلاحية".into(),
         ("CREATE_AUTO_BACKUP", _) => "نسخ احتياطية تلقائية لم تكتمل".into(),
         ("CREATE_BACKUP", _) => "نسخ احتياطية يدوية لم تكتمل".into(),
@@ -357,6 +416,9 @@ fn failure_label(action: &str, reason: Option<&str>) -> String {
         (other, _) => format!("عمليات أخرى لم تكتمل ({})", other.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_').collect::<String>()),
     }
 }
+
+/// More wrong sign-ins than this in 30 days is more than typing mistakes: the item becomes «تنبيه».
+const WRONG_LOGINS_WARNING: i64 = 20;
 
 /// Failed actions from the audit log in the last 30 days, as counts per kind only:
 /// no usernames, targets or details leave the database (the login reason is a fixed code).
@@ -374,12 +436,32 @@ fn check_recent_failures(conn: &Connection) -> HealthItem {
         return item("failures", title, "ok", vec!["لا توجد عمليات فاشلة مسجلة".into()]);
     }
     let backup_failed = rows.iter().any(|(action, _, _)| action.ends_with("BACKUP"));
+    let wrong_logins: i64 = rows
+        .iter()
+        .filter(|(action, reason, _)| action == "LOGIN" && matches!(reason.as_deref(), Some("Invalid password" | "Unknown username")))
+        .map(|(_, _, n)| n)
+        .sum();
+    let locked = rows.iter().any(|(action, reason, n)| {
+        *n > 0 && (action == "ACCOUNT_LOCKED" || (action == "LOGIN" && reason.as_deref() == Some("Account temporarily locked")))
+    });
+    let many_wrong = wrong_logins > WRONG_LOGINS_WARNING;
     let mut details: Vec<String> = rows
         .iter()
         .map(|(action, reason, n)| format!("{}: {n}", failure_label(action, reason.as_deref())))
         .collect();
-    details.push("محاولات الدخول الخاطئة القليلة أمر طبيعي (خطأ في الكتابة). التفاصيل في «سجل النظام».".into());
-    item("failures", title, if backup_failed { "warn" } else { "info" }, details)
+    if many_wrong || locked {
+        let mut reasons = Vec::new();
+        if many_wrong { reasons.push(format!("أكثر من {WRONG_LOGINS_WARNING} محاولة دخول خاطئة")); }
+        if locked { reasons.push("إيقاف دخول حساب مؤقتًا".to_string()); }
+        details.push(format!(
+            "تنبيه: {} خلال 30 يومًا. قد يحاول شخص تخمين كلمة مرور. راجع «سجل النظام» لمعرفة الحساب والوقت، وغيّر كلمة مرور الحساب إذا لم تكن المحاولات منك.",
+            reasons.join(" و")
+        ));
+    } else {
+        details.push("محاولات الدخول الخاطئة القليلة أمر طبيعي (خطأ في الكتابة). التفاصيل في «سجل النظام».".into());
+    }
+    let status = if backup_failed || many_wrong || locked { "warn" } else { "info" };
+    item("failures", title, status, details)
 }
 
 fn error_kind_label(kind: &str) -> &'static str {
@@ -643,6 +725,61 @@ mod tests {
         let (count, newest) = scan_backup_files(dir.path());
         assert_eq!(count, 1);
         assert!(newest.is_some());
+    }
+
+    #[test]
+    fn only_files_a_record_uses_count_as_missing_and_their_places_are_listed() {
+        let dir = tempfile::tempdir().unwrap();
+        crate::services::TEST_STORAGE_ROOT.with(|root| *root.borrow_mut() = Some(dir.path().to_path_buf()));
+        let conn = test_db();
+        let meta = |path: &str| {
+            conn.execute("INSERT INTO document_metadata(stored_path,original_name,mime_type,size_bytes) VALUES(?1,'سري.jpg','image/jpeg',5)", [path]).unwrap();
+        };
+        conn.execute("INSERT INTO employees(id,full_name,ministry_badge_front_path) VALUES(8,'موظف سري','Files/Employees/8/Documents/MinistryBadge/a.jpg')", []).unwrap();
+        conn.execute("INSERT INTO general_docs(id,title) VALUES(16,'عنوان سري')", []).unwrap();
+        conn.execute("INSERT INTO general_doc_attachments(general_doc_id,file_path) VALUES(16,'Files/GeneralDocs/16/b.pdf')", []).unwrap();
+        meta("Files/Employees/8/Documents/MinistryBadge/a.jpg");
+        meta("Files/GeneralDocs/16/b.pdf");
+        std::fs::create_dir_all(dir.path().join("Files/GeneralDocs/16")).unwrap();
+        std::fs::write(dir.path().join("Files/GeneralDocs/16/b.pdf"), b"%PDF").unwrap();
+        // Left behind by an old release: no record uses them and the files are gone.
+        meta("Files/GeneralDocs/3/old.jpg");
+        meta("Files/OutgoingDocs/2/old.jpg");
+
+        let files = check_files(&conn);
+        assert_eq!(files.status, "warn");
+        let text = files.details.join("\n");
+        assert!(text.contains("عدد الملفات المسجلة: 2"), "{text}");
+        assert!(text.contains("ملفات مفقودة من مجلد البيانات: 1"), "{text}");
+        assert!(text.contains("ملفات الموظفين · سجل الموظف 8 · هوية الوزارة"), "{text}");
+        assert!(text.contains("سجلات قديمة لملفات محذوفة لا يستخدمها أي سجل: 2"), "{text}");
+        assert!(!text.contains("سري"), "no names or file names: {text}");
+
+        conn.execute("UPDATE employees SET ministry_badge_front_path=NULL", []).unwrap();
+        assert_eq!(check_files(&conn).status, "ok", "only leftovers: not a warning");
+        crate::services::TEST_STORAGE_ROOT.with(|root| *root.borrow_mut() = None);
+    }
+
+    #[test]
+    fn many_wrong_sign_ins_or_a_lockout_raise_a_warning() {
+        let conn = test_db();
+        let log = |action: &str, reason: &str, times: usize| {
+            for _ in 0..times {
+                conn.execute("INSERT INTO activity_log(username,action,result,details) VALUES('u',?1,'Failure',?2)", [action, reason]).unwrap();
+            }
+        };
+        log("LOGIN", "Invalid password", 3);
+        assert_eq!(check_recent_failures(&conn).status, "info", "a few typing mistakes");
+        log("LOGIN", "Unknown username", 18);
+        let item = check_recent_failures(&conn);
+        assert_eq!(item.status, "warn", "21 wrong sign-ins");
+        assert!(item.details.iter().any(|d| d.contains("أكثر من 20")), "{:?}", item.details);
+
+        let conn2 = test_db();
+        conn2.execute("INSERT INTO activity_log(username,action,result) VALUES('u','ACCOUNT_LOCKED','Failure')", []).unwrap();
+        let item = check_recent_failures(&conn2);
+        assert_eq!(item.status, "warn");
+        assert!(item.details.iter().any(|d| d.contains("إيقاف دخول حساب")), "{:?}", item.details);
     }
 
     #[test]

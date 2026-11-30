@@ -1,5 +1,5 @@
 // lib.rs — GCANS v2.0
-mod account; mod backup_store; mod db; mod names; mod services; mod files; mod scanner; mod paths; mod storage; mod ai_detect; mod secure; mod ocr; mod ocr_parse; mod health; mod errlog; mod integrity; mod notify; mod duplicates; mod mailer;
+mod account; mod backup_store; mod db; mod names; mod services; mod files; mod scanner; mod paths; mod storage; mod ai_detect; mod secure; mod ocr; mod ocr_parse; mod health; mod errlog; mod integrity; mod notify; mod duplicates; mod mailer; mod orphan_files;
 mod scanner_commands;
 #[cfg(debug_assertions)]
 mod devseed;
@@ -116,6 +116,8 @@ fn restrict_managed_folders() {
             }
         }
         if let Ok(conn) = db::open_existing() {
+            // Records of files that releases before October 2026 deleted without their record.
+            orphan_files::remove_orphan_records(&conn);
             integrity::seal_new_files(&conn);
             // Fingerprints of attachments stored before the duplicate-upload warning existed.
             duplicates::backfill(&conn);
