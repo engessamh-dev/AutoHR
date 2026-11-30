@@ -189,3 +189,19 @@ test("the printed logo has no background unless «خلفية الشعار» is t
   expect(await page.evaluate(() => localStorage.getItem("autohr.reportBuilder.logoBackground"))).toBe("1");
   expect(await printedLogo()).toMatch(/company-logo\.png/);
 });
+
+test("unticking «الشعار» prints the report without the logo, and the choice is remembered", async ({ page }) => {
+  await openReports(page, [person(1)]);
+  await page.evaluate(() => { window.print = () => {}; HTMLIFrameElement.prototype.focus = () => {}; });
+  await expect(page.locator("#report-logo-show")).toBeChecked();
+  await page.locator("#report-logo-show").uncheck();
+  await expect(page.locator("#report-logo-bg")).toBeDisabled();
+  expect(await page.evaluate(() => localStorage.getItem("autohr.reportBuilder.showLogo"))).toBe("0");
+  await page.locator("#report-print").click();
+  await expect.poll(() => page.evaluate(() => document.querySelectorAll("iframe").length)).toBeGreaterThan(0);
+  const printed = await page.evaluate(() => {
+    const doc = [...document.querySelectorAll("iframe")].pop().contentDocument;
+    return { logos: doc.querySelectorAll(".report-head img").length, title: doc.querySelector(".report-head h1").textContent };
+  });
+  expect(printed).toEqual({ logos: 0, title: "تقرير الموظفين" });
+});
