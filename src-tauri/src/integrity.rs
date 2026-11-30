@@ -769,7 +769,7 @@ fn check_files(conn: &Connection, key: &[u8; 32]) -> rusqlite::Result<FileCheck>
 fn table_label(table: &str) -> &'static str {
     match table {
         "users" => "المستخدمون",
-        "employees" | "employee_spouses" | "employee_family_members" | "employee_vehicles" | "grade_history" | "name_split_originals" => "بيانات الموظفين",
+        "employees" | "employee_spouses" | "employee_family_members" | "employee_vehicles" | "grade_history" | "name_split_originals" | "name_parts_history" => "بيانات الموظفين",
         "employee_attachments" | "document_metadata" | "general_doc_attachments" | "outgoing_doc_attachments" => "سجلات المرفقات",
         "general_docs" | "general_doc_employees" => "أرشيف الوثائق",
         "outgoing_docs" | "outgoing_doc_employees" => "الكتب الصادرة",

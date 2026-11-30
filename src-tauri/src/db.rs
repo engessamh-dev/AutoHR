@@ -173,11 +173,12 @@ pub fn db_path() -> PathBuf {
 /// * 5 — family member relation.
 /// * 6 — residence address parts; places (districts, sub-districts) added by users.
 /// * 13 — `file_hashes`: the SHA-256 of every stored attachment, for the duplicate-upload warning.
+/// * 14 — «جد الأب» name part; unconfirmed names split again (`names::upgrade_to_v14`, `name_parts_history`).
 ///
 /// To change the schema later: bump this constant and add an `if from < N { ... }` step in
 /// `upgrade()`. Every upgrade of an existing database runs only after a verified
 /// pre-upgrade snapshot exists, and the snapshot is restored automatically if a step fails.
-pub const SCHEMA_VERSION: i64 = 13;
+pub const SCHEMA_VERSION: i64 = 14;
 
 #[derive(Debug)]
 pub enum OpenError {
@@ -312,7 +313,10 @@ fn upgrade(conn: &Connection, from: i64) -> SqlResult<()> {
     if from < 13 {
         upgrade_to_v13(conn)?;
     }
-    // Future steps go here, for example: if from < 14 { ... }
+    if from < 14 {
+        crate::names::upgrade_to_v14(conn)?;
+    }
+    // Future steps go here, for example: if from < 15 { ... }
     #[cfg(test)]
     if FAIL_UPGRADE.with(|flag| flag.get()) {
         return Err(rusqlite::Error::InvalidQuery);
@@ -1253,14 +1257,18 @@ mod upgrade_tests {
         assert_eq!((full.as_str(), mother.as_str(), head.as_str(), passport.as_str()),
             ("أحمد علي حسين كاظم الجبوري", "زينب محمد جاسم الموسوي", "علي حسين كاظم", "AHMED ALI HUSSEIN ALJABOURI"));
         let employee = parts(&conn, "SELECT name_parts FROM employees WHERE id=1");
-        assert_eq!(employee["full_name"]["surname"], "كاظم الجبوري");
-        assert_eq!(employee["full_name"]["review"], true);
+        // Five parts ending in a surname: الاسم الرباعي واللقب, confident.
+        assert_eq!(employee["full_name"]["great_grandfather"], "كاظم");
+        assert_eq!(employee["full_name"]["surname"], "الجبوري");
+        assert_eq!(employee["full_name"]["review"], false);
         assert_eq!(employee["mother_name"]["surname"], "الموسوي");
         assert_eq!(employee["residence_head_name"]["review"], true);
         assert_eq!(employee["passport_name"]["surname"], "ALJABOURI");
         let spouse = parts(&conn, "SELECT name_parts FROM employee_spouses WHERE employee_id=1");
         assert_eq!(spouse["name"]["father"], "عبد الله");
         assert_eq!(spouse["name"]["grandfather"], "نور الدين");
+        assert_eq!(spouse["name"]["great_grandfather"], "علي");
+        assert_eq!(spouse["name"]["review"], false);
         assert_eq!(spouse["mother_name"]["review"], true);
         let family = parts(&conn, "SELECT name_parts FROM employee_family_members WHERE employee_id=1");
         assert_eq!(family["name"]["surname"], "حسين");
@@ -1268,10 +1276,10 @@ mod upgrade_tests {
         // Every original text is archived word for word.
         assert_eq!(count(&conn, "SELECT COUNT(*) FROM name_split_originals"), 7);
         assert_eq!(count(&conn, "SELECT COUNT(*) FROM name_split_originals WHERE field='full_name' AND original_text='أحمد علي حسين كاظم الجبوري'"), 1);
-        // Unsure splits wait for review: the five-part names, head of household, spouse's mother, family member.
+        // Unsure splits wait for review: head of household, spouse's mother, family member.
         let review = crate::names::list_review(&conn).unwrap();
-        assert_eq!(review.len(), 5);
-        assert_eq!(review[0].original_text.as_deref(), Some("أحمد علي حسين كاظم الجبوري"));
+        assert_eq!(review.len(), 3);
+        assert_eq!(review[0].original_text.as_deref(), Some("علي حسين كاظم"));
         // One verified snapshot of the v1.0.3 database.
         let taken = snapshots(&env.backups);
         assert_eq!(taken.len(), 1);
@@ -1304,7 +1312,8 @@ mod upgrade_tests {
         let spouse = parts(&conn, "SELECT name_parts FROM employee_spouses WHERE employee_id=1");
         assert_eq!(spouse["name"]["surname"], "الساعدي");
         let family = parts(&conn, "SELECT name_parts FROM employee_family_members WHERE employee_id=1");
-        assert_eq!(family["name"]["surname"], "كاظم الجبوري");
+        assert_eq!(family["name"]["great_grandfather"], "كاظم");
+        assert_eq!(family["name"]["surname"], "الجبوري");
         let name: String = conn.query_row("SELECT full_name FROM employees WHERE id=1", [], |r| r.get(0)).unwrap();
         assert_eq!(name, "موظف تجريبي");
     }

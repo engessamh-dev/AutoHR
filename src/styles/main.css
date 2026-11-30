@@ -640,17 +640,17 @@ textarea.emp-grow{min-height:0;height:auto;overflow:hidden;field-sizing:content;
 .emp-avatar-menu.employee-photo-actions{grid-template-columns:none;gap:0;margin-top:2px}
 .emp-avatar-menu.employee-photo-actions button{width:100%;min-height:0;white-space:nowrap}
 .emp-avatar-wrap{position:relative}
-.emp-avatar{position:relative;display:grid;place-items:center;width:46px;height:56px;padding:0;border:1px solid var(--ui-line);border-radius:8px;background:var(--ui-avatar-bg);color:var(--ui-info);font-weight:700;font-size:13px;cursor:pointer;overflow:visible}
+.emp-avatar{position:relative;display:grid;place-items:center;width:96px;height:120px;padding:0;border:1px solid var(--ui-line);border-radius:8px;background:var(--ui-avatar-bg);color:var(--ui-info);font-weight:700;font-size:26px;cursor:pointer;overflow:visible}
 .emp-avatar img{width:100%;height:100%;object-fit:cover;border-radius:7px}
 .emp-avatar.is-static,.emp-avatar:disabled{cursor:default}
-.emp-avatar-edit{position:absolute;bottom:-6px;left:-6px;display:grid;place-items:center;width:18px;height:18px;border-radius:50%;background:var(--ui-accent);color:var(--ui-on-accent);font-size:10px}
+.emp-avatar-edit{position:absolute;bottom:-6px;left:-6px;display:grid;place-items:center;width:26px;height:26px;border-radius:50%;background:var(--ui-accent);color:var(--ui-on-accent);font-size:14px}
 .emp-avatar-wrap .smart-scanner-actions{margin:0}
 .emp-tab-count{margin-inline-start:6px;padding:0 6px;border-radius:999px;background:var(--ui-hover);color:var(--ui-text-muted);font-size:10px;font-weight:600}
 .emp-missing-badge{display:inline-block;padding:1px 8px;border-radius:999px;background:var(--ui-warn-bg);color:var(--ui-warn);font-size:11px;font-weight:600;white-space:nowrap;cursor:help}
 .emp-missing-badge.is-inline{margin-inline-start:8px;font-size:10px;vertical-align:middle}
-.emp-is-missing>p:first-child::after{content:" · ناقص";color:var(--ui-warn);font-weight:600}
+.emp-is-missing>p:first-child::after{content:" · نقص";color:var(--ui-warn);font-weight:600}
 .emp-is-missing .input-field{border-color:var(--ui-warn)!important}
-.emp-part-missing>p:first-child>span:first-child::after{content:" · ناقص";color:var(--ui-warn);font-weight:600}
+.emp-part-missing>p:first-child>span:first-child::after{content:" · نقص";color:var(--ui-warn);font-weight:600}
 .name-part.is-missing{border-color:var(--ui-warn)!important}
 .emp-tab-count.is-warn{background:var(--ui-warn-bg);color:var(--ui-warn)}
 .emp-dirty{align-self:center;font-size:12px;color:var(--ui-warn);white-space:nowrap}

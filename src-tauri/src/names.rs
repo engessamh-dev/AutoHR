@@ -11,12 +11,14 @@ use rusqlite::{params, Connection, Result as SqlResult};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-/// الاسم، الأب، الجد، اللقب
+/// الاسم، الأب، الجد، جد الأب، اللقب (الاسم الرباعي واللقب). `great_grandfather` was added
+/// in schema v14; parts saved before it simply have it empty, so their joined text is unchanged.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ArabicName {
     #[serde(default)] pub first: String,
     #[serde(default)] pub father: String,
     #[serde(default)] pub grandfather: String,
+    #[serde(default)] pub great_grandfather: String,
     #[serde(default)] pub surname: String,
     #[serde(default)] pub review: bool,
 }
@@ -35,7 +37,7 @@ fn clean(value: &str) -> String {
 
 impl ArabicName {
     pub fn joined(&self) -> String {
-        [&self.first, &self.father, &self.grandfather, &self.surname]
+        [&self.first, &self.father, &self.grandfather, &self.great_grandfather, &self.surname]
             .iter()
             .map(|part| clean(part))
             .filter(|part| !part.is_empty())
@@ -43,7 +45,7 @@ impl ArabicName {
             .join(" ")
     }
     fn trimmed(mut self) -> Self {
-        for part in [&mut self.first, &mut self.father, &mut self.grandfather, &mut self.surname] {
+        for part in [&mut self.first, &mut self.father, &mut self.grandfather, &mut self.great_grandfather, &mut self.surname] {
             *part = clean(part);
         }
         self
@@ -89,22 +91,32 @@ fn looks_like_surname(token: &str) -> bool {
     token.starts_with("ال") || token.starts_with("آل ") || token.starts_with("ال ")
 }
 
-/// Best-effort split of an Arabic name into الاسم، الأب، الجد، اللقب. Confident only for
-/// four parts ending in a surname-like word (starts with "ال" or "آل"). Everything else is
-/// filled in order and flagged: extra words go to the surname so no text is lost.
+/// Best-effort split of an Arabic name into الاسم، الأب، الجد، جد الأب، اللقب. Confident only
+/// when the last part is surname-like (starts with "ال" or "آل") and there are five parts
+/// (four names and the surname) or four (three names and the surname, as on the national
+/// card; جد الأب is then left empty). Everything else is filled in order and flagged: extra
+/// words go to the surname so no text is lost.
 pub fn split_arabic(text: &str) -> ArabicName {
     let parts = tokens(text);
     let take = |i: usize| parts.get(i).cloned().unwrap_or_default();
+    let surname_last = parts.last().is_some_and(|p| looks_like_surname(p));
     match parts.len() {
         0 => ArabicName::default(),
-        4 if looks_like_surname(&parts[3]) => {
-            ArabicName { first: take(0), father: take(1), grandfather: take(2), surname: take(3), review: false }
+        5 if surname_last => ArabicName {
+            first: take(0), father: take(1), grandfather: take(2), great_grandfather: take(3), surname: take(4), review: false,
+        },
+        4 if surname_last => {
+            ArabicName { first: take(0), father: take(1), grandfather: take(2), surname: take(3), review: false, ..Default::default() }
         }
-        3 if looks_like_surname(&parts[2]) => {
+        3 if surname_last => {
             ArabicName { first: take(0), father: take(1), surname: take(2), review: true, ..Default::default() }
         }
         n if n <= 3 => ArabicName { first: take(0), father: take(1), grandfather: take(2), review: true, ..Default::default() },
-        _ => ArabicName { first: take(0), father: take(1), grandfather: take(2), surname: parts[3..].join(" "), review: true },
+        // Four parts without a surname-like word: most often a family name without «ال».
+        4 => ArabicName { first: take(0), father: take(1), grandfather: take(2), surname: take(3), review: true, ..Default::default() },
+        _ => ArabicName {
+            first: take(0), father: take(1), grandfather: take(2), great_grandfather: take(3), surname: parts[4..].join(" "), review: true,
+        },
     }
 }
 
@@ -245,6 +257,73 @@ pub fn upgrade_to_v2(conn: &Connection) -> SqlResult<()> {
     Ok(())
 }
 
+/// Schema step 14: names gain «جد الأب» (`great_grandfather`). Only parts still waiting for
+/// review (never confirmed by a person) are split again with the five-part splitter, so a
+/// five-word name that was put «كاظم الجبوري» into the surname now lands in its own fields.
+/// Confirmed parts are left exactly as they are. The combined text columns are never
+/// changed, and every `name_parts` value is copied to `name_parts_history` before it is
+/// rewritten, so the previous split can always be read back.
+pub fn upgrade_to_v14(conn: &Connection) -> SqlResult<()> {
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS name_parts_history (
+            id                INTEGER PRIMARY KEY AUTOINCREMENT,
+            table_name        TEXT NOT NULL,
+            row_id            INTEGER NOT NULL,
+            name_parts_before TEXT NOT NULL,
+            reason            TEXT NOT NULL,
+            created_at        TEXT DEFAULT (datetime('now'))
+        );",
+    )?;
+    let sources: [(&str, &[&str]); 3] = [
+        ("employees", &EMPLOYEE_ARABIC),
+        ("employee_spouses", &SPOUSE_ARABIC),
+        ("employee_family_members", &FAMILY_ARABIC),
+    ];
+    for (table, fields) in sources {
+        let sql = format!(
+            "SELECT id,name_parts,{} FROM {table} WHERE name_parts LIKE '%\"review\":true%'",
+            fields.join(",")
+        );
+        let rows: Vec<(i64, String, Vec<Option<String>>)> = {
+            let mut stmt = conn.prepare(&sql)?;
+            let rows = stmt.query_map([], |r| {
+                let mut texts = Vec::new();
+                for i in 0..fields.len() {
+                    texts.push(r.get::<_, Option<String>>(i + 2)?);
+                }
+                Ok((r.get(0)?, r.get(1)?, texts))
+            })?.collect::<SqlResult<Vec<_>>>()?;
+            rows
+        };
+        for (id, before, texts) in rows {
+            let mut map = parts_object(Some(&before));
+            let mut changed = false;
+            for (field, text) in fields.iter().zip(texts) {
+                let Some(stored) = map.get(*field) else { continue };
+                if stored.get("review").and_then(Value::as_bool) != Some(true) { continue; }
+                let Ok(old) = serde_json::from_value::<ArabicName>(stored.clone()) else { continue };
+                let text = clean(text.as_deref().unwrap_or(""));
+                // Parts that no longer match the stored text are left for the next save to redo.
+                if text.is_empty() || old.joined() != text { continue; }
+                let new = split_arabic(&text);
+                if new.joined() != text || new == old { continue; }
+                if let Ok(value) = serde_json::to_value(new) {
+                    map.insert(field.to_string(), value);
+                    changed = true;
+                }
+            }
+            if changed {
+                conn.execute(
+                    "INSERT INTO name_parts_history(table_name,row_id,name_parts_before,reason) VALUES(?1,?2,?3,'v14 great_grandfather')",
+                    params![table, id, before],
+                )?;
+                conn.execute(&format!("UPDATE {table} SET name_parts=?1 WHERE id=?2"), params![Value::Object(map).to_string(), id])?;
+            }
+        }
+    }
+    Ok(())
+}
+
 /// One name waiting for review, for the review screen.
 #[derive(Debug, Serialize)]
 pub struct ReviewItem {
@@ -369,7 +448,76 @@ mod tests {
     use super::*;
 
     fn a(first: &str, father: &str, grandfather: &str, surname: &str, review: bool) -> ArabicName {
-        ArabicName { first: first.into(), father: father.into(), grandfather: grandfather.into(), surname: surname.into(), review }
+        ArabicName { first: first.into(), father: father.into(), grandfather: grandfather.into(), surname: surname.into(), review, ..Default::default() }
+    }
+
+    fn a5(first: &str, father: &str, grandfather: &str, great: &str, surname: &str, review: bool) -> ArabicName {
+        ArabicName { great_grandfather: great.into(), ..a(first, father, grandfather, surname, review) }
+    }
+
+    #[test]
+    fn four_names_and_a_surname_are_confident() {
+        assert_eq!(split_arabic("أحمد علي حسين كاظم الجبوري"), a5("أحمد", "علي", "حسين", "كاظم", "الجبوري", false));
+        assert_eq!(split_arabic("عبد الله محمد نور الدين أبو بكر آل محمد"), a5("عبد الله", "محمد", "نور الدين", "أبو بكر", "آل محمد", false));
+        assert_eq!(a5("أحمد", "علي", "حسين", "كاظم", "الجبوري", false).joined(), "أحمد علي حسين كاظم الجبوري");
+    }
+
+    #[test]
+    fn parts_saved_before_great_grandfather_still_read() {
+        let old: ArabicName = serde_json::from_value(serde_json::json!({"first":"علي","father":"حسن","grandfather":"كاظم","surname":"الربيعي","review":false})).unwrap();
+        assert_eq!(old.great_grandfather, "");
+        assert_eq!(old.joined(), "علي حسن كاظم الربيعي");
+    }
+
+    fn v14_conn() -> Connection {
+        let conn = Connection::open_in_memory().unwrap();
+        crate::db::initialize_test(&conn).unwrap();
+        conn
+    }
+
+    #[test]
+    fn v14_resplits_only_unconfirmed_names_and_keeps_history() {
+        let conn = v14_conn();
+        // Parts as the four-field splitter left them: «كاظم الجبوري» in the surname, for review.
+        let unsure = serde_json::json!({
+            "full_name": {"first":"أحمد","father":"علي","grandfather":"حسين","surname":"كاظم الجبوري","review":true},
+            "mother_name": {"first":"زينب","father":"محمد","grandfather":"جاسم","surname":"الموسوي","review":false},
+        }).to_string();
+        // Confirmed by a person: left exactly as it is, even with two words in the surname.
+        let confirmed = serde_json::json!({
+            "full_name": {"first":"سامر","father":"خالد","grandfather":"عبد الله","surname":"كريم الجبوري","review":false},
+        }).to_string();
+        // Text edited without parts (would be redone on the next save): not touched here.
+        let stale = serde_json::json!({
+            "full_name": {"first":"x","father":"y","grandfather":"z","surname":"w","review":true},
+        }).to_string();
+        conn.execute("INSERT INTO employees(id,employee_number,full_name,mother_name,name_parts) VALUES(1,'E1','أحمد علي حسين كاظم الجبوري','زينب محمد جاسم الموسوي',?1)", [&unsure]).unwrap();
+        conn.execute("INSERT INTO employees(id,employee_number,full_name,name_parts) VALUES(2,'E2','سامر خالد عبد الله كريم الجبوري',?1)", [&confirmed]).unwrap();
+        conn.execute("INSERT INTO employees(id,employee_number,full_name,name_parts) VALUES(3,'E3','اسم آخر تمامًا هنا الآن',?1)", [&stale]).unwrap();
+        conn.execute("INSERT INTO employee_family_members(employee_id,sort_order,name,name_parts) VALUES(1,0,'حسن أحمد علي حسين كاظم الجبوري',?1)",
+            [serde_json::json!({"name": {"first":"حسن","father":"أحمد","grandfather":"علي","surname":"حسين كاظم الجبوري","review":true}}).to_string()]).unwrap();
+
+        upgrade_to_v14(&conn).unwrap();
+        upgrade_to_v14(&conn).unwrap(); // a repeated run changes nothing
+
+        let parts = |sql: &str| -> Value { serde_json::from_str(&conn.query_row(sql, [], |r| r.get::<_, String>(0)).unwrap()).unwrap() };
+        let one = parts("SELECT name_parts FROM employees WHERE id=1");
+        assert_eq!(serde_json::from_value::<ArabicName>(one["full_name"].clone()).unwrap(), a5("أحمد", "علي", "حسين", "كاظم", "الجبوري", false));
+        assert_eq!(one["mother_name"]["surname"], "الموسوي");
+        assert_eq!(parts("SELECT name_parts FROM employees WHERE id=2"), serde_json::from_str::<Value>(&confirmed).unwrap());
+        assert_eq!(parts("SELECT name_parts FROM employees WHERE id=3"), serde_json::from_str::<Value>(&stale).unwrap());
+        let family = parts("SELECT name_parts FROM employee_family_members WHERE employee_id=1");
+        assert_eq!(family["name"]["great_grandfather"], "حسين");
+        assert_eq!(family["name"]["surname"], "كاظم الجبوري");
+        assert_eq!(family["name"]["review"], true);
+        // Combined names untouched; the previous parts are kept word for word.
+        let full: String = conn.query_row("SELECT full_name FROM employees WHERE id=1", [], |r| r.get(0)).unwrap();
+        assert_eq!(full, "أحمد علي حسين كاظم الجبوري");
+        let history: Vec<(String, String)> = conn.prepare("SELECT table_name,name_parts_before FROM name_parts_history ORDER BY id").unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().map(Result::unwrap).collect();
+        assert_eq!(history.len(), 2);
+        assert_eq!(history[0], ("employees".to_string(), unsure));
+        assert_eq!(history[1].0, "employee_family_members");
     }
 
     #[test]
@@ -385,21 +533,22 @@ mod tests {
 
     #[test]
     fn unsure_splits_are_flagged() {
-        // Five parts (a great-grandfather): the extra word joins the surname, for review.
-        assert_eq!(split_arabic("أحمد علي حسين كاظم الجبوري"), a("أحمد", "علي", "حسين", "كاظم الجبوري", true));
+        // Five parts with no surname-like word: filled in order, for review.
+        assert_eq!(split_arabic("أحمد علي حسين كاظم جاسم"), a5("أحمد", "علي", "حسين", "كاظم", "جاسم", true));
         // Four parts with no surname-like word: the fourth is kept as the surname, for review.
         assert_eq!(split_arabic("علي حسين كاظم جاسم"), a("علي", "حسين", "كاظم", "جاسم", true));
         assert_eq!(split_arabic("موظف تجريبي"), a("موظف", "تجريبي", "", "", true));
         assert_eq!(split_arabic("علي حسن الربيعي"), a("علي", "حسن", "", "الربيعي", true));
         let long = split_arabic("أ ب ج د هـ و");
         assert!(long.review);
-        assert_eq!(long.surname, "د هـ و");
+        assert_eq!(long.great_grandfather, "د");
+        assert_eq!(long.surname, "هـ و");
         assert_eq!(long.joined(), "أ ب ج د هـ و");
     }
 
     #[test]
     fn split_never_loses_text() {
-        for text in ["أحمد علي حسين كاظم الجبوري", "عبد الله محمد", "  علي   حسن  ", "أ ب ج د هـ و ز", "عبد", "ال"] {
+        for text in ["أحمد علي حسين كاظم الجبوري", "أحمد علي حسين كاظم جاسم الجبوري", "عبد الله محمد", "  علي   حسن  ", "أ ب ج د هـ و ز", "عبد", "ال"] {
             assert_eq!(split_arabic(text).joined(), clean(text), "{text}");
         }
     }
@@ -475,7 +624,8 @@ mod save_tests {
         let legacy: Option<String> = conn.query_row("SELECT spouse_name FROM employees WHERE id=?1", [employee.id], |r| r.get(0)).unwrap();
         assert_eq!(legacy.as_deref(), Some("مريم علي حسن الساعدي"));
         let family: serde_json::Value = serde_json::from_str(employee.family_members.as_deref().unwrap()).unwrap();
-        assert_eq!(family[0]["name_parts"]["name"]["surname"], "كاظم الربيعي");
+        assert_eq!(family[0]["name_parts"]["name"]["great_grandfather"], "كاظم");
+        assert_eq!(family[0]["name_parts"]["name"]["surname"], "الربيعي");
     }
 
     #[test]
@@ -572,7 +722,7 @@ mod dry_run {
         crate::paths::set_current(Some(crate::paths::AppPaths { data_root: data, backup_root: dir.path().join("backups") }));
         let conn = crate::db::open_at(&db, false).unwrap();
 
-        let mut csv = String::from("\u{feff}table,employee_id,field,needs_review,original,first/given,father,grandfather,surname,combined_unchanged\n");
+        let mut csv = String::from("\u{feff}table,employee_id,field,needs_review,original,first/given,father,grandfather,great_grandfather,surname,combined_unchanged\n");
         let mut total = 0;
         let mut flagged = 0;
         let mut stmt = conn.prepare(
@@ -600,7 +750,7 @@ mod dry_run {
             csv.push_str(&[
                 quote(&table), employee_id.unwrap_or_default().to_string(), quote(&field), (if review { "yes" } else { "no" }).to_string(),
                 quote(&original), quote(&first), quote(&text("father")), quote(&text("grandfather")),
-                quote(&text("surname")), (if current == original { "yes" } else { "NO" }).to_string(),
+                quote(&text("great_grandfather")), quote(&text("surname")), (if current == original { "yes" } else { "NO" }).to_string(),
             ].join(","));
             csv.push('\n');
             assert_eq!(current, original, "a combined name changed during the upgrade: {table}/{row_id}/{field}");

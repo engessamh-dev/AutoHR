@@ -538,6 +538,11 @@ fn row_value(text: &str, label_words: usize) -> String {
     rest.join(" ")
 }
 
+/// Name parts for the words of a printed name: five words are الاسم الرباعي واللقب.
+fn name_keys(words: usize) -> &'static [&'static str] {
+    if words >= 5 { &["first", "father", "grandfather", "great_grandfather", "surname"] } else { &["first", "father", "grandfather", "surname"] }
+}
+
 /// Joins letters split off a word ("ز ينب" → "زينب"): no Arabic name is a single letter.
 fn merge_single_letters(text: &str) -> Vec<String> {
     let mut words: Vec<String> = Vec::new();
@@ -1145,8 +1150,8 @@ fn parse_ministry_badge(lines: &[Line], result: &mut ReadResult) {
             }
             "badge_name" => {
                 let words = merge_single_letters(&arabic_only(&rest));
-                for (part, word) in ["first", "father", "grandfather", "surname"].iter().zip(words.iter()) {
-                    result.set(part, word.clone(), row.confidence * if words.len() <= 4 { 1. } else { 0.6 }, "text");
+                for (part, word) in name_keys(words.len()).iter().zip(words.iter()) {
+                    result.set(part, word.clone(), row.confidence * if words.len() <= 5 { 1. } else { 0.6 }, "text");
                 }
             }
             _ => {
@@ -1296,7 +1301,7 @@ fn parse_airport_badge(lines: &[Line], result: &mut ReadResult) {
             if let Some(name_row) = all_rows[..i].iter().rev().take(4).find(|r| arabic_row(r) && !compact_arabic(&r.text).contains("مطار")) {
                 let words = merge_single_letters(&arabic_only(&name_row.text));
                 let confidence = name_row.confidence * if (3..=4).contains(&words.len()) { 1. } else { 0.6 };
-                for (part, word) in ["first", "father", "grandfather", "surname"].iter().zip(words.iter()) {
+                for (part, word) in name_keys(words.len()).iter().zip(words.iter()) {
                     result.set(part, word.clone(), confidence, "text");
                 }
             }
