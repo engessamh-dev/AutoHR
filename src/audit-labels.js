@@ -59,6 +59,7 @@ export const ACTIONS = {
   DOWNLOAD_DOCUMENT: A("تحميل ملف إلى الحاسبة", "المعاينة والطباعة والتصدير"),
   PRINT_REPORT: A("طباعة تقرير الموظفين", "المعاينة والطباعة والتصدير"),
   EXPORT_REPORT: A("تصدير تقرير الموظفين إلى Excel", "المعاينة والطباعة والتصدير"),
+  EXPORT_REPORT_WORD: A("تصدير تقرير الموظفين إلى Word", "المعاينة والطباعة والتصدير"),
   EXPORT_AUDIT_LOG: A("تصدير سجل النظام", "المعاينة والطباعة والتصدير"),
 
   CREATE_USER: A("إضافة مستخدم", "المستخدمون"),
@@ -84,7 +85,7 @@ export const ACTIONS = {
   SEND_TEST_EMAIL: A("إرسال بريد تجريبي", "الإعدادات"),
   SEND_DOCUMENT_EXPIRY_EMAIL: A("بريد تنبيه انتهاء مستمسك", "مستمسكات الموظف"),
   MOVE_DATA_FOLDER: A("نقل مجلد البيانات", "الإعدادات"),
-  OPEN_EXISTING_DATA_FOLDER: A("فتح مجلد بيانات موجود", "الإعدادات"),
+  OPEN_EXISTING_DATA_FOLDER: A("فتح بيانات موجودة", "الإعدادات"),
   CHANGE_BACKUP_FOLDER: A("تغيير مجلد النسخ الاحتياطية", "الإعدادات"),
   APPROVE_DATA_INTEGRITY: A("اعتماد البيانات على هذا الجهاز", "الإعدادات"),
 

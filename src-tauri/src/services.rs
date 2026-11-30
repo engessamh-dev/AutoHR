@@ -3361,11 +3361,11 @@ where
 /// An automatic backup is taken only when something else happened since the last one.
 const NON_DATA_ACTIONS: &[&str] = &[
     "LOGIN", "LOGOUT", "VIEW_DOCUMENT", "DOWNLOAD_DOCUMENT", "PRINT_DOCUMENT",
-    "CREATE_BACKUP", "CREATE_AUTO_BACKUP", "EXPORT_BACKUP", "EXPORT_REPORT", "PRINT_REPORT",
+    "CREATE_BACKUP", "CREATE_AUTO_BACKUP", "EXPORT_BACKUP", "EXPORT_REPORT", "EXPORT_REPORT_WORD", "PRINT_REPORT",
     // Reading a card's text fills the form only; saving the form is logged separately.
     "DOCUMENT_TEXT_READ",
     "SAVE_HEALTH_REPORT", "ACCESS_DENIED", "INSTALL_UPDATE", "UPDATE_AUTO_UPDATE_SETTING",
-    "CHANGE_BACKUP_FOLDER", "MOVE_DATA_FOLDER", "APPROVE_DATA_INTEGRITY",
+    "CHANGE_BACKUP_FOLDER", "MOVE_DATA_FOLDER", "OPEN_EXISTING_DATA_FOLDER", "APPROVE_DATA_INTEGRITY",
     // Old automatic backups removed by the keep rule (7 daily / 4 weekly / 12 monthly).
     "DELETE_OLD_BACKUPS",
 ];

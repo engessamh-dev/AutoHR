@@ -187,6 +187,7 @@ export const api = {
 
   printEmployeeDocuments: (employeeId, documentNames) => invoke("cmd_print_employee_documents", { employeeId, documentNames }),
   saveReportXlsx: (destinationPath, headers, rows, dateColumns) => invoke("cmd_save_report_xlsx", { destinationPath, headers, rows, dateColumns }),
+  saveReportDocx: (destinationPath, headers, rows) => invoke("cmd_save_report_docx", { destinationPath, headers, rows }),
   auditReportPrint: (employeeCount, headers) => invoke("cmd_audit_report_print", { employeeCount, headers }),
   auditDocumentView: (employeeId, documentName) => invoke("cmd_audit_document_view", { employeeId, documentName }),
   auditDocumentDownload: (employeeId, documentName) => invoke("cmd_audit_document_download", { employeeId, documentName }),
