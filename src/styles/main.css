@@ -685,11 +685,12 @@ textarea.emp-grow{min-height:0;height:auto;overflow:hidden;field-sizing:content;
 .emp-tile.menu-up .emp-tile-menu{top:auto;bottom:100%;margin:0 0 2px}
 .emp-footer{flex-shrink:0;display:flex;flex-direction:column;gap:6px;padding:10px 20px 12px;border-top:1px solid var(--ui-line);background:var(--ui-surface)}
 .emp-footer .emp-dirty{align-self:stretch;text-align:start}
-.emp-footer-bar{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:10px}
-.emp-footer-main{display:flex;gap:8px;justify-self:start}
+.emp-footer-bar{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.emp-footer-main{display:flex;align-items:center;gap:8px}
 .emp-footer-main #panel-save{min-width:110px}
-.emp-footer-mid{justify-self:center}
-.emp-footer-end{justify-self:end}
+.emp-footer-bar button{min-height:36px;display:inline-flex;align-items:center;justify-content:center;gap:6px}
+.emp-footer-sep{width:1px;height:24px;background:var(--ui-line);margin-inline:4px}
+.emp-footer-end{margin-inline-start:auto}
 .emp-footer button{white-space:nowrap}
 
 /* ── Appearance (light / dark / Windows) button in the header ──────────────────────── */

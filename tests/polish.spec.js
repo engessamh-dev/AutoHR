@@ -280,3 +280,51 @@ test("missing employee data: each empty part of a split name, and the parents' b
   await expect(mother).not.toHaveClass(/emp-part-missing/);
   await expect(page.locator("#emp-sec-personal .emp-sec-missing")).toHaveCount(0);
 });
+
+test("employee panel: «طباعة المستمسكات» shows on every tab next to «إلغاء», and is hidden without «documents.print»", async ({ page }) => {
+  await page.evaluate(() => window.renderActual("employees"));
+  await page.locator('.table-row[data-id="1"]').click();
+  for (const tab of ["basic", "documents", "family", "vehicle"]) {
+    await page.locator(`.tab-btn[data-tab="${tab}"]`).click();
+    await expect(page.locator(".emp-footer-main #panel-print-documents")).toBeVisible();
+  }
+  await page.locator('.tab-btn[data-tab="basic"]').click();
+  await page.locator("#panel-print-documents").click();
+  await expect(page.locator("#docs-print-preview")).toBeVisible();
+  await page.locator("#docs-print-close").click();
+
+  await page.evaluate(() => { window.permissionsOverride = ["dashboard.view", "employees.view", "employees.edit"]; window.renderActual("employees"); });
+  await page.locator('.table-row[data-id="1"]').click();
+  await expect(page.locator("#panel-print-documents")).toHaveCount(0);
+  await expect(page.locator(".emp-footer-sep")).toHaveCount(0);
+});
+
+test("documents print: entries without a file are off, the sheet has no text, Word and missing files are warned about on screen, Esc closes", async ({ page }) => {
+  await page.evaluate(() => {
+    const real = window.__TAURI_INTERNALS__.convertFileSrc;
+    window.__TAURI_INTERNALS__.convertFileSrc = p => p === "gone" ? "asset://missing/gone.jpg" : real(p);
+    window.employeePatch = {
+      full_name: "موظف تجريبي", marital_status: "أعزب", spouses: "[]", family_members: "[]", photo_path: null, photo_full_path: null,
+      civil_id_front_path: "a/front.docx", civil_id_front_full_path: "front", civil_id_back_path: "a/back.jpg", civil_id_back_full_path: "gone",
+    };
+    window.renderActual("employees");
+  });
+  await page.locator('.table-row[data-id="1"]').click();
+  await page.locator("#panel-print-documents").click();
+  await expect(page.locator('.docs-print-choice[value="national"]')).toBeChecked();
+  await expect(page.locator('.docs-print-choice[value="passport"]')).toBeDisabled();
+  await expect(page.locator('.docs-print-choice[value="passport"]')).not.toBeChecked();
+  const sheet = page.frameLocator("#docs-print-preview iframe");
+  await expect(sheet.locator(".print-caption")).toHaveCount(0);
+  await expect(page.locator("#docs-print-warning")).toContainText("هذه المرفقات لن تُطبع");
+  await expect(page.locator("#docs-print-warning")).toContainText("الوجه الأمامي: ملف DOCX");
+  await expect(page.locator("#docs-print-warning")).toContainText("الوجه الخلفي: الملف غير موجود");
+  await expect(sheet.locator(".print-missing")).toHaveCount(0);
+  await expect(sheet.locator("img")).toHaveCount(0);
+  await expect(page.locator("#docs-print")).toBeDisabled();
+
+  await page.locator('.docs-print-choice[value="national"]').uncheck();
+  await expect(page.locator("#docs-print")).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#docs-print-preview")).toHaveCount(0);
+});

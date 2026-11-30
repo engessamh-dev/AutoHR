@@ -9,20 +9,7 @@ import { showToast, escHtml, confirmAction, confirmSaveChanges, arCount, AR_NOUN
 const FILE_GEN = { ...AR_NOUNS.file, two: "ملفين" };
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { can }       from "../permissions.js";
-import pdfWorkerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
-
-// pdf.js is about 460 KB, so it is loaded only when a PDF is first printed, not at startup.
-let pdfjsPromise = null;
-function loadPdfjs() {
-  pdfjsPromise ??= import("pdfjs-dist").then(pdfjsLib => {
-    pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
-    return pdfjsLib;
-  }).catch(error => {
-    pdfjsPromise = null;
-    throw error;
-  });
-  return pdfjsPromise;
-}
+import { loadPdfjs } from "../pdf-pages.js";
 const DOCUMENT_EXTENSIONS = ["jpg", "jpeg", "png", "webp", "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx"];
 
 /** Today's date as yyyy-mm-dd in local time (the default issue date of a new document). */
