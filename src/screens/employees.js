@@ -1149,30 +1149,28 @@ function printFileExtension(path) {
   return String(path ?? "").split(/[/\\]/).pop()?.split(".").pop()?.toLowerCase() ?? "";
 }
 
-function printSides(record, prefix) {
+function printSides(record, prefix, who) {
   return [
-    { label: "الوجه الأمامي", path: record?.[`${prefix}_front_path`], fullPath: record?.[`${prefix}_front_full_path`] },
-    { label: "الوجه الخلفي", path: record?.[`${prefix}_back_path`], fullPath: record?.[`${prefix}_back_full_path`] },
+    { label: `${who} - الوجه الأمامي`, path: record?.[`${prefix}_front_path`], fullPath: record?.[`${prefix}_front_full_path`] },
+    { label: `${who} - الوجه الخلفي`, path: record?.[`${prefix}_back_path`], fullPath: record?.[`${prefix}_back_full_path`] },
   ].filter(item => item.path && item.fullPath);
 }
 
 /**
- * What one checklist entry prints: one or more groups, each with a caption that names the
- * document and whose it is (so a loose sheet can still be matched), and its attachments.
+ * What one checklist entry prints: one or more groups of attachments. The sheet carries the
+ * scans only, no text; the labels are for the on-screen warnings.
  */
 function printGroups(definition, emp) {
-  const owner = emp?.full_name ?? "";
   const title = printableDefinitionTitle(definition, emp);
   if (definition.id === "photo") {
     return emp?.photo_full_path
-      ? [{ id: "photo", caption: `${title} · ${owner}`, photo: true, attachments: [{ label: title, path: emp.photo_path ?? "photo.jpg", fullPath: emp.photo_full_path }] }]
+      ? [{ id: "photo", photo: true, attachments: [{ label: title, path: emp.photo_path ?? "photo.jpg", fullPath: emp.photo_full_path }] }]
       : [];
   }
   if (definition.id === "family-national-cards") {
     return parseFamilyMembers(emp).map((member, index) => ({
       id: `family-national-card-${index}`,
-      caption: `البطاقة الوطنية: ${member?.name || `فرد ${index + 1}`}${member?.relation ? ` (${member.relation})` : ""} · الموظف: ${owner}`,
-      attachments: printSides(member, "national_card"),
+      attachments: printSides(member, "national_card", `البطاقة الوطنية لـ${member?.name || `فرد ${index + 1}`}`),
     })).filter(group => group.attachments.length);
   }
   if (definition.id === "spouse-national-cards") {
@@ -1180,8 +1178,7 @@ function printGroups(definition, emp) {
     if (!config) return [];
     return spouseListFromEmployee(emp).map((spouse, index) => ({
       id: `spouse-national-card-${index}`,
-      caption: `البطاقة الوطنية: ${spouse?.name || `${config.itemLabel} ${index + 1}`} (${config.itemLabel}) · الموظف: ${owner}`,
-      attachments: printSides(spouse, "national_card"),
+      attachments: printSides(spouse, "national_card", `البطاقة الوطنية لـ${spouse?.name || `${config.itemLabel} ${index + 1}`}`),
     })).filter(group => group.attachments.length);
   }
   let attachments = [];
@@ -1196,11 +1193,12 @@ function printGroups(definition, emp) {
       .filter(item => item.path && item.fullPath);
   }
   // A passport or ration-card copy is usually a whole scanned page: one wide column, not half the sheet.
-  return attachments.length ? [{ id: definition.id, caption: `${title} · ${owner}`, single: Boolean(definition.attachmentList), attachments }] : [];
+  return attachments.length ? [{ id: definition.id, single: Boolean(definition.attachmentList), attachments }] : [];
 }
 
-function printPlaceholder(text) {
-  return `<div class="print-attachment print-missing">${escHtml(text)}</div>`;
+/** Shown in the preview only: it never reaches the paper, and the dialog lists it as a warning. */
+function printPlaceholder(text, kind = "print-missing") {
+  return `<div class="print-attachment ${kind}">${escHtml(text)}</div>`;
 }
 
 function printableAttachment({ label, path, fullPath }) {
@@ -1213,26 +1211,21 @@ function printableAttachment({ label, path, fullPath }) {
     if (Array.isArray(pages)) {
       return pages.map((src, index) => `<div class="print-attachment"><img src="${src}" alt="${escHtml(pages.length > 1 ? `${label} - صفحة ${index + 1}` : label)}" /></div>`).join("");
     }
-    return printPlaceholder(pages ? `${label}: تعذّرت قراءة ملف PDF` : `${label}: جارٍ تجهيز ملف PDF…`);
+    return pages ? printPlaceholder(`${label}: تعذّرت قراءة ملف PDF`) : printPlaceholder(`${label}: جارٍ تجهيز ملف PDF…`, "print-pending");
   }
-  return printPlaceholder(`${label}: ملف ${extension.toUpperCase() || "غير معروف"} لا يُطبع من هنا، افتحه ببرنامجه واطبعه منه`);
+  return printPlaceholder(`${label}: ملف ${extension.toUpperCase() || "غير معروف"}، افتحه ببرنامجه واطبعه منه`);
 }
 
 function printGroupHtml(group) {
-  const caption = `<div class="print-caption">${escHtml(group.caption)}</div>`;
   if (group.photo) {
     const [photo] = group.attachments;
-    return `<section class="print-document print-photo-document" data-print-section="photo">${caption}
+    return `<section class="print-document print-photo-document" data-print-section="photo">
       <div class="print-photo-wrap"><img src="${escHtml(convertFileSrc(photo.fullPath))}" alt="${escHtml(photo.label)}" /></div>
     </section>`;
   }
   const pdfPages = group.attachments.some(item => printFileExtension(item.path) === "pdf");
   const single = group.single || (pdfPages && group.attachments.length === 1);
-  const attachments = group.attachments.map(printableAttachment).join("");
-  if (!single) return `<section class="print-document" data-print-section="${group.id}">${caption}${attachments}</section>`;
-  // A whole-page scan can split onto the next sheet: its caption goes inside the first page so
-  // the two never part.
-  return `<section class="print-document print-document-single" data-print-section="${group.id}">${attachments.replace('<div class="print-attachment', `<div class="print-attachment print-with-caption`).replace(/(<div class="print-attachment print-with-caption[^>]*>)/, `$1${caption}`)}</section>`;
+  return `<section class="print-document${single ? " print-document-single" : ""}" data-print-section="${group.id}">${group.attachments.map(printableAttachment).join("")}</section>`;
 }
 
 /** Draws every PDF attachment of the employee as page images, once per dialog. */
@@ -1256,6 +1249,12 @@ function markMissingPrintImages(doc) {
     box.className = "print-attachment print-missing";
     box.textContent = `${image.alt}: الملف غير موجود في مجلد البيانات`;
   });
+}
+
+/** The sheet carries scans only: notes about files that cannot print are taken off it. */
+function stripPrintNotes(doc) {
+  doc.querySelectorAll(".print-missing, .print-pending").forEach(note => note.remove());
+  doc.querySelectorAll(".print-document").forEach(section => { if (!section.querySelector("img")) section.remove(); });
 }
 
 function parseFamilyMembers(emp) {
@@ -1309,16 +1308,14 @@ function printableDocumentsHtml(emp, selectedIds) {
 const printableDocumentsCss = `
   *{box-sizing:border-box} body{margin:0;background:#d1d5db;font-family:Arial,sans-serif;color:#111827}
   .print-page{width:210mm;min-height:297mm;margin:12px auto;padding:10mm;background:#fff;box-shadow:0 3px 18px rgba(0,0,0,.2)}
-  .print-document{display:grid;grid-template-columns:1fr 1fr;gap:4mm 8mm;margin:0 0 8mm;break-inside:avoid;page-break-inside:avoid}
+  .print-document{display:grid;grid-template-columns:1fr 1fr;gap:8mm;margin:0 0 8mm;break-inside:avoid;page-break-inside:avoid}
   .print-document-single{grid-template-columns:1fr;justify-items:center;break-inside:auto;page-break-inside:auto}
   .print-document-single .print-attachment{width:125mm;max-width:100%}
   .print-document-single .print-attachment img{max-height:235mm}
-  .print-with-caption .print-caption{margin-bottom:3mm;text-align:start}
-  .print-caption{grid-column:1/-1;width:100%;font-size:10pt;font-weight:700;color:#374151;border-bottom:1px solid #d1d5db;padding-bottom:1.5mm;break-after:avoid;page-break-after:avoid}
   .print-attachment{text-align:center;overflow:hidden;break-inside:avoid;page-break-inside:avoid}
   .print-attachment img{display:block;width:100%;height:auto;max-height:125mm;object-fit:contain;margin:0 auto}
-  .print-missing{display:flex;align-items:center;justify-content:center;min-height:30mm;padding:4mm;border:1px dashed #9ca3af;border-radius:2mm;color:#4b5563;font-size:10pt;line-height:1.6}
-  .print-photo-document{display:flex;flex-direction:column;align-items:center;gap:3mm}
+  .print-missing,.print-pending{display:flex;align-items:center;justify-content:center;min-height:30mm;padding:4mm;border:1px dashed #9ca3af;border-radius:2mm;color:#4b5563;font-size:10pt;line-height:1.6}
+  .print-photo-document{display:flex;justify-content:center}
   .print-photo-wrap{width:45mm;text-align:center}
   .print-photo-wrap img{display:block;width:45mm;height:55mm;object-fit:cover;border:1px solid #d1d5db}
   .print-no-selection{text-align:center;padding:50px;color:#6b7280}
@@ -1351,6 +1348,7 @@ async function printSelectedDocuments(emp, selectedIds) {
   // Print only once every scan has loaded: a large scan could otherwise print blank.
   await waitForImages(doc);
   markMissingPrintImages(doc);
+  stripPrintNotes(doc);
   frame.contentWindow.addEventListener("afterprint", removeFrame, { once: true });
   frame.contentWindow.focus();
   frame.contentWindow.print();
@@ -1384,7 +1382,10 @@ function openDocumentsPrintDialog(emp) {
           </label>`;
         }).join("")}
       </aside>
-      <main id="docs-print-preview" style="overflow:auto;background:#555;padding:18px"></main>
+      <div style="display:flex;flex-direction:column;min-height:0">
+        <div id="docs-print-warning" role="status" hidden style="padding:10px 18px;background:var(--ui-warn-bg);color:var(--ui-warn);border-bottom:1px solid var(--ui-warn-line);font-size:13px;line-height:1.7"></div>
+        <main id="docs-print-preview" style="overflow:auto;background:#555;padding:18px;flex:1;min-height:0"></main>
+      </div>
     </div>`;
   document.body.append(overlay);
 
@@ -1399,15 +1400,27 @@ function openDocumentsPrintDialog(emp) {
   };
   document.addEventListener("keydown", onKey, true);
   let preparing = true;
+  const warning = overlay.querySelector("#docs-print-warning");
+  const showSkipped = notes => {
+    warning.hidden = !notes.length;
+    warning.innerHTML = notes.length
+      ? `<strong>${notes.length === 1 ? "هذا المرفق لن يُطبع" : "هذه المرفقات لن تُطبع"}:</strong><br>${notes.map(escHtml).join("<br>")}`
+      : "";
+  };
   const renderPreview = () => {
     printButton.disabled = preparing || !printableSelection(emp, selectedIds()).length;
     const preview = overlay.querySelector("#docs-print-preview");
     preview.innerHTML = `<iframe title="معاينة مستمسكات الموظف" style="display:block;width:100%;height:100%;min-height:700px;border:0;background:#d1d5db"></iframe>`;
     const frame = preview.querySelector("iframe");
+    showSkipped([]);
     frame.addEventListener("load", async () => {
       frame.contentDocument?.addEventListener("keydown", onKey, true);
       await waitForImages(frame.contentDocument);
       markMissingPrintImages(frame.contentDocument);
+      showSkipped([...frame.contentDocument.querySelectorAll(".print-missing")].map(note => note.textContent));
+      // The preview shows the sheet as it will print: scans only.
+      stripPrintNotes(frame.contentDocument);
+      if (!preparing && !frame.contentDocument.querySelector(".print-document img")) printButton.disabled = true;
     }, { once: true });
     frame.srcdoc = printDocumentHtml(emp, selectedIds());
   };

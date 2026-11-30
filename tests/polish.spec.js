@@ -299,7 +299,7 @@ test("employee panel: «طباعة المستمسكات» shows on every tab nex
   await expect(page.locator(".emp-footer-sep")).toHaveCount(0);
 });
 
-test("documents print: entries without a file are off, each sheet names its owner, Word files and missing files print a note, Esc closes", async ({ page }) => {
+test("documents print: entries without a file are off, the sheet has no text, Word and missing files are warned about on screen, Esc closes", async ({ page }) => {
   await page.evaluate(() => {
     const real = window.__TAURI_INTERNALS__.convertFileSrc;
     window.__TAURI_INTERNALS__.convertFileSrc = p => p === "gone" ? "asset://missing/gone.jpg" : real(p);
@@ -315,10 +315,13 @@ test("documents print: entries without a file are off, each sheet names its owne
   await expect(page.locator('.docs-print-choice[value="passport"]')).toBeDisabled();
   await expect(page.locator('.docs-print-choice[value="passport"]')).not.toBeChecked();
   const sheet = page.frameLocator("#docs-print-preview iframe");
-  await expect(sheet.locator(".print-caption")).toHaveText("البطاقة الوطنية · موظف تجريبي");
-  await expect(sheet.locator(".print-missing").first()).toContainText("DOCX لا يُطبع من هنا");
-  await expect(sheet.locator(".print-missing").nth(1)).toContainText("الملف غير موجود");
+  await expect(sheet.locator(".print-caption")).toHaveCount(0);
+  await expect(page.locator("#docs-print-warning")).toContainText("هذه المرفقات لن تُطبع");
+  await expect(page.locator("#docs-print-warning")).toContainText("الوجه الأمامي: ملف DOCX");
+  await expect(page.locator("#docs-print-warning")).toContainText("الوجه الخلفي: الملف غير موجود");
+  await expect(sheet.locator(".print-missing")).toHaveCount(0);
   await expect(sheet.locator("img")).toHaveCount(0);
+  await expect(page.locator("#docs-print")).toBeDisabled();
 
   await page.locator('.docs-print-choice[value="national"]').uncheck();
   await expect(page.locator("#docs-print")).toBeDisabled();
