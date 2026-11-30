@@ -9,6 +9,7 @@ import { readAddress } from "../address-field.js";
 const STORAGE_KEY = "autohr.reportBuilder.v2";
 const OLD_STORAGE_KEY = "autohr.reportBuilder.v1";
 const PANEL_KEY = "autohr.reportBuilder.columnsHidden";
+const LOGO_BG_KEY = "autohr.reportBuilder.logoBackground";
 
 /* Column types: "date" (shown 2026/12/7, a real date in Excel), "ltr" (numbers and Latin
  * text kept left-to-right on one line, so «O+» and «T-1012» are not turned around or broken),
@@ -395,7 +396,8 @@ function printPages(rows, fields, fontPx) {
   return pages.map(page => [keyField, ...page]);
 }
 
-function printReport(rows, fields, { company, filterText, perVehicle = false }) {
+function printReport(rows, fields, { company, filterText, perVehicle = false, logoBackground = false }) {
+  const logoSrc = logoBackground ? COMPANY_LOGO.printWithBackground : COMPANY_LOGO.print;
   const fontPx = fields.length > 8 ? 9 : 11;
   const pages = printPages(rows, fields, fontPx);
   const table = (pageFields, index) => `
@@ -429,7 +431,7 @@ function printReport(rows, fields, { company, filterText, perVehicle = false }) 
       .next-page{break-before:page}
       @page{size:A4 landscape;margin:9mm 8mm 12mm;@bottom-center{content:"صفحة " counter(page) " من " counter(pages);font:9px Arial,sans-serif;color:#6b7280}}
     </style></head><body>
-    <header class="report-head"><img src="${escHtml(new URL(COMPANY_LOGO.print, location.href).href)}" alt="${escHtml(COMPANY_LOGO.alt)}" />
+    <header class="report-head"><img src="${escHtml(new URL(logoSrc, location.href).href)}" alt="${escHtml(COMPANY_LOGO.alt)}" />
       <h1>تقرير الموظفين</h1><p>${escHtml(text(company?.company_name))}${unit ? ` — ${escHtml(unit)}` : ""}</p></header>
     <div class="meta"><span>تاريخ الطباعة: ${escHtml(formatDate(localIsoDate()))}</span><span>${perVehicle ? "عدد المركبات" : "عدد الموظفين"}: ${rows.length}</span>${filterText ? `<span>${escHtml(filterText)}</span>` : ""}</div>
     ${pages.map(table).join("")}</body></html>`);
@@ -500,6 +502,7 @@ export async function renderReports(container) {
         <div class="report-actions">
           <button type="button" id="report-save" class="btn-secondary" title="يحفظ الأعمدة والفلاتر ليفتح بها التقرير لاحقاً">حفظ الإعداد</button>
           <button type="button" id="report-reset" class="btn-secondary">استعادة الافتراضي</button>
+          <label class="report-per-vehicle" title="عند التفعيل يُطبع الشعار بخلفيته البيضاء الأصلية"><input id="report-logo-bg" type="checkbox" ${localStorage.getItem(LOGO_BG_KEY) === "1" ? "checked" : ""} /> خلفية الشعار</label>
           <button type="button" id="report-print" class="btn-secondary">طباعة</button>
           <button type="button" id="report-excel" class="btn-primary">تصدير Excel</button>
         </div>
@@ -691,6 +694,7 @@ export async function renderReports(container) {
       showToast(typeof error === "string" ? error : error?.message ?? "تعذر تصدير Excel", "error");
     }
   });
+  $("#report-logo-bg").addEventListener("change", event => localStorage.setItem(LOGO_BG_KEY, event.target.checked ? "1" : "0"));
   $("#report-print").addEventListener("click", async () => {
     const report = current();
     if (!readyToOutput(report)) return;
@@ -700,7 +704,7 @@ export async function renderReports(container) {
       showToast(typeof error === "string" ? error : error?.message ?? "تعذر تسجيل الطباعة", "error");
       return;
     }
-    const pages = printReport(report.chosen, report.fields, { company, filterText: filterText(), perVehicle: state.filters.perVehicle });
+    const pages = printReport(report.chosen, report.fields, { company, filterText: filterText(), perVehicle: state.filters.perVehicle, logoBackground: $("#report-logo-bg").checked });
     if (pages > 1) showToast(`الأعمدة كثيرة على عرض الورقة، فقُسّمت على ${pages} أجزاء، وفي كل جزء التسلسل والاسم`);
   });
 
