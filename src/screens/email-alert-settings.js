@@ -92,8 +92,8 @@ export async function renderEmailAlertSettings(panel) {
           </div>
           <label class="text-xs">عنوان المرسل (اختياري، إن اختلف عن اسم المستخدم)
             <input id="email-from" class="input-field email-account" dir="ltr" placeholder="hr@company.iq" value="${escHtml(settings.from_address)}" /></label>
-          <label class="text-xs">اسم المرسل الظاهر للموظف
-            <input id="email-from-name" class="input-field" maxlength="60" placeholder="الموارد البشرية" value="${escHtml(settings.from_name)}" /></label>
+          <label class="text-xs">اسم المرسل الظاهر للموظف (اتركه فارغاً ليظهر CNSArch)
+            <input id="email-from-name" class="input-field" maxlength="60" placeholder="CNSArch" value="${escHtml(settings.from_name)}" /></label>
         </div>
         <p class="settings-block-help">في Gmail: فعّل «التحقق بخطوتين» في حساب Google، ثم أنشئ «كلمة مرور التطبيقات» واكتبها هنا بدل كلمة مرور الحساب. تُحفظ كلمة المرور مشفّرة على هذا الجهاز.</p>
 

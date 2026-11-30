@@ -104,7 +104,7 @@ export async function renderDashboard(container, user, ctx) {
         <span class="stat-value">${alerts.length}</span>
         <span class="stat-label">تنبيهات المستمسكات</span>
         <span class="stat-sub">${alerts.length
-          ? [expiredCount && `<span class="emp-doc-tag bad">${expiredCount} منتهية</span>`, soonCount && `<span class="emp-doc-tag warn">${soonCount} قريبة النفاذ</span>`].filter(Boolean).join(" · ")
+          ? [expiredCount && `<span class="emp-doc-tag bad">${expiredCount} منتهية</span>`, soonCount && `<span class="emp-doc-tag warn">${soonCount} قريبة النفاذ</span>`, alerts.some(a => a.family) && `<span class="family-chip">${alerts.filter(a => a.family).length} للأسرة</span>`].filter(Boolean).join(" · ")
           : "لا يوجد ما ينتهي قريبًا"}</span>
       </button>
       ${actionsCard}

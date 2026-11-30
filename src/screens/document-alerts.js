@@ -11,6 +11,7 @@ export const ALERT_DOCUMENT_TYPES = [
   { key: "airport", field: "airport_badge_expiry", type: "باج دخول مطار بغداد" },
   { key: "ministry", field: "ministry_badge_expiry", type: "هوية وزارة النقل" },
   { key: "vehicle", field: "vehicle_annual_expiry_date", type: "سنوية المركبة", tab: "vehicle" },
+  { key: "family", type: "البطاقة الوطنية لأفراد الأسرة", tab: "family", family: true },
 ];
 
 /** Same defaults as the backend (services.rs DOCUMENT_ALERT_DEFAULTS), used until the saved ones load. */
@@ -20,6 +21,7 @@ export const DEFAULT_ALERT_RULES = [
   { key: "airport", enabled: true, days: [30, 15, 7] },
   { key: "ministry", enabled: true, days: [30, 15, 7] },
   { key: "vehicle", enabled: true, days: [30, 15, 7] },
+  { key: "family", enabled: true, days: [30, 15, 7] },
 ];
 
 /**
@@ -109,6 +111,15 @@ export function documentStatus({ values, expiry, maxDays, attached, expected, to
  *  names the plate, so two vehicles of one employee are told apart (and both are kept even
  *  when they expire the same day). */
 function expiryEntries(employee, documentType) {
+  if (documentType.key === "family") {
+    const list = value => { try { const v = JSON.parse(value ?? "[]"); return Array.isArray(v) ? v : []; } catch { return []; } };
+    const spouses = list(employee.spouses).map((p, i) => ({ ...p, relation: p.gender === "ذكر" ? "زوج" : "زوجة", ref: `s${i}` }));
+    const members = list(employee.family_members).map((p, i) => ({ ...p, relation: p.relation || "فرد الأسرة", ref: `f${i}` }));
+    return [...spouses, ...members].map(person => ({
+      date: person.expiry_date, name: "البطاقة الوطنية", ref: person.ref,
+      family: { relation: person.relation, name: String(person.name ?? "").trim() },
+    }));
+  }
   if (documentType.key !== "vehicle") return [{ date: employee[documentType.field], name: documentType.type, ref: "" }];
   let vehicles = [];
   try { vehicles = JSON.parse(employee.vehicles ?? "[]"); } catch { /* no list */ }
@@ -121,7 +132,7 @@ function expiryEntries(employee, documentType) {
 export function buildDocumentAlerts(employees, rules = cachedRules, today = new Date()) {
   const alerts = [];
   employees.filter(e => e.is_active).forEach(employee => {
-    ALERT_DOCUMENT_TYPES.forEach(documentType => expiryEntries(employee, documentType).forEach(({ date: expiryDate, name, ref }) => {
+    ALERT_DOCUMENT_TYPES.forEach(documentType => expiryEntries(employee, documentType).forEach(({ date: expiryDate, name, ref, family }) => {
       if (!expiryDate) return;
       const rule = ruleFor(documentType.key, rules);
       if (!rule?.enabled || !rule.days?.length) return;
@@ -138,6 +149,7 @@ export function buildDocumentAlerts(employees, rules = cachedRules, today = new 
         documentName: name,
         documentType: documentType.type,
         documentRef: ref,
+        family: family ?? null,
         expiryDate,
         days,
         expired: days < 0,
@@ -180,15 +192,19 @@ const ALERT_FILTERS = [
   // Every reminder that has not expired yet, whatever its reminder days (180 for passports).
   { id: "soon", label: "قريبة النفاذ", match: alert => !alert.expired },
   { id: "passport", label: "جوازات", match: alert => alert.documentName === "جواز السفر" },
+  { id: "family", label: "الأسرة", match: alert => Boolean(alert.family) },
 ];
 /** One table row per alert; a click or Enter opens the employee file on the document's tab. */
 export function alertRows(alerts, { showNumber = true } = {}) {
   return alerts.map(alert => `
-    <tr class="table-row alert-row" data-employee-id="${alert.employeeId}" data-employee-tab="${alert.employeeTab}"
+    <tr class="table-row alert-row${alert.family ? " is-family" : ""}" data-employee-id="${alert.employeeId}" data-employee-tab="${alert.employeeTab}"
       tabindex="0" title="فتح ملف الموظف">
       <td class="table-cell font-medium text-gray-100">${escHtml(alert.employeeName)}</td>
       ${showNumber ? `<td class="table-cell" dir="ltr">${escHtml(alert.employeeNumber || "—")}</td>` : ""}
-      <td class="table-cell">${escHtml(alert.documentName)}</td>
+      <td class="table-cell">${alert.family
+        ? `<span class="family-alert"><span class="family-chip" title="مستمسك أحد أفراد أسرة الموظف">أسرة</span>
+            <span class="family-alert-text">${escHtml(alert.documentName)} <span class="family-alert-who">— ${escHtml(alert.family.relation)}: ${escHtml(alert.family.name || "بلا اسم")}</span></span></span>`
+        : escHtml(alert.documentName)}</td>
       <td class="table-cell">${formatDate(alert.expiryDate)}</td>
       <td class="table-cell">${alertBadge(alert)}</td>
     </tr>`).join("");
