@@ -56,7 +56,7 @@ test("national card values are reviewed, then fill the form without saving", asy
   await expect.poll(() => page.evaluate(() => window.calls.some(c => c.command === "cmd_update_employee"))).toBe(true);
   const data = await page.evaluate(() => window.calls.find(c => c.command === "cmd_update_employee").args.data);
   expect(data.full_name).toBe("أحمد علي حسين الربيعي");
-  expect(data.name_parts.full_name).toEqual({ first: "أحمد", father: "علي", grandfather: "حسين", surname: "الربيعي", review: false });
+  expect(data.name_parts.full_name).toEqual({ first: "أحمد", father: "علي", grandfather: "حسين", great_grandfather: "", surname: "الربيعي", review: false });
   expect(data.civil_id).toBe("100000000001");
   expect(data.blood_type ?? null).toBe(null);
 });

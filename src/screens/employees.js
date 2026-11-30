@@ -1459,11 +1459,14 @@ function storedNameParts(emp, key) {
   return parts && ARABIC_PARTS.some(([part]) => String(parts[part] ?? "").trim()) ? parts : null;
 }
 
+/** «جد الأب» is required in the employee's own name (الاسم الرباعي) and optional in other names. */
+const partRequired = (key, part) => part !== "great_grandfather" || key === "full_name";
+
 /** The labels of the required fields an employee record leaves empty («اسم الأم: الجد» for a name part). */
 export function missingFields(emp) {
   return REQUIRED_FIELDS.flatMap(([key, label]) => {
     const parts = SPLIT_NAME_KEYS.has(key) ? storedNameParts(emp, key) : null;
-    if (parts) return ARABIC_PARTS.filter(([part]) => !String(parts[part] ?? "").trim()).map(([, partLabel]) => `${label}: ${partLabel}`);
+    if (parts) return ARABIC_PARTS.filter(([part]) => partRequired(key, part) && !String(parts[part] ?? "").trim()).map(([, partLabel]) => `${label}: ${partLabel}`);
     return String(emp?.[key] ?? "").trim() ? [] : [label];
   });
 }
@@ -1513,7 +1516,7 @@ function refreshMissing() {
       // Each empty part is outlined on its own, and the name's label says «نقص».
       const inputs = [...target.querySelectorAll(".name-part")];
       const whole = isUnsplitName(target);
-      const empty = input => !input.value.trim() && (!whole || input === inputs[0]);
+      const empty = input => !input.value.trim() && (!whole || input === inputs[0]) && partRequired(key, input.dataset.part);
       inputs.forEach(input => input.classList.toggle("is-missing", empty(input)));
       target.classList.toggle("emp-part-missing", inputs.some(empty));
       return;
@@ -2829,7 +2832,7 @@ function addVehicleRow() {
 // The values read from a national card or passport image are reviewed by the user and then put
 // into the open form (not saved): the user saves the employee record as usual.
 
-const OCR_NAME_PARTS = [["first", "الاسم"], ["father", "اسم الأب"], ["grandfather", "اسم الجد"], ["surname", "اللقب"]];
+const OCR_NAME_PARTS = [["first", "الاسم"], ["father", "اسم الأب"], ["grandfather", "اسم الجد"], ["great_grandfather", "اسم جد الأب"], ["surname", "اللقب"]];
 const OCR_IMAGE_EXTENSIONS = ["jpg", "jpeg", "png", "webp"];
 
 function namePartsOf(record) {
@@ -2845,7 +2848,8 @@ function currentNameParts(record, key, passport = false) {
   if (stored && joinNameParts(stored, passport)) return stored;
   const words = String(record?.[key] ?? "").trim().split(/\s+/).filter(Boolean);
   if (passport) return { given: words.slice(0, -1).join(" ") || words[0] || "", surname: words.length > 1 ? words.at(-1) : "" };
-  return { first: words[0] ?? "", father: words[1] ?? "", grandfather: words[2] ?? "", surname: words.slice(3).join(" ") };
+  if (words.length >= 5) return { first: words[0], father: words[1], grandfather: words[2], great_grandfather: words[3], surname: words.slice(4).join(" ") };
+  return { first: words[0] ?? "", father: words[1] ?? "", grandfather: words[2] ?? "", great_grandfather: "", surname: words.slice(3).join(" ") };
 }
 
 function ocrTarget(target) {

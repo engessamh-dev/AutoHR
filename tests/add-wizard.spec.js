@@ -83,7 +83,7 @@ test("save creates the employee with family relations, then uploads each image",
   expect(data.civil_id_birthdate).toBe("1985-03-14");
   const family = JSON.parse(data.family_members);
   expect(family[0].relation).toBe("ابن");
-  expect(family[0].name_parts.name).toMatchObject({ father: "سامر", grandfather: "خالد", surname: "الجبوري" });
+  expect(family[0].name_parts.name).toMatchObject({ father: "سامر", grandfather: "خالد", great_grandfather: "عبد الله", surname: "الجبوري" });
   await expect.poll(() => page.evaluate(() => window.calls.filter(c => c.command === "cmd_upload_national_card_attachment").map(c => c.args.side))).toEqual(["front", "back"]);
 });
 
