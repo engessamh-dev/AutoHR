@@ -770,7 +770,7 @@ mod tests {
         let mut pending = vec![backups.join("Store")];
         while let Some(dir) = pending.pop() {
             for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
-                if entry.path().is_dir() { pending.push(entry.path()) } else { count += 1 }
+                if entry.path().is_dir() { pending.push(entry.path()) } else if entry.path().extension().is_some_and(|e| e == "blob") { count += 1 }
             }
         }
         count
@@ -927,7 +927,7 @@ mod tests {
     }
 
     /// An attachment damaged in the store without its size changing: the check notices it, and the
-    /// next backup writes a good copy instead of reusing the damaged one.
+    /// weekly full check writes a good copy instead of reusing the damaged one.
     #[test]
     fn damaged_attachment_of_the_same_size_is_noticed_and_replaced() {
         let env = env();
@@ -957,6 +957,13 @@ mod tests {
         let error = crate::services::verify_written_backup(&first, "Backup-2026!").unwrap_err();
         assert!(serde_json::to_string(&error).unwrap().contains("تالف"), "{error:?}");
 
+        // Within the week a backup checks stored copies of unchanged files by presence and size
+        // only (backup_store::StoreIndex); the weekly full check decrypts every copy and replaces
+        // the damaged one.
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        create_backup_with_progress(&conn, &user, "Backup-2026!", |_| {}).unwrap();
+        assert_eq!(std::fs::read(&blobs[0]).unwrap(), bytes, "not read within the week");
+        crate::backup_store::age_store_index_for_tests(&conn);
         std::thread::sleep(std::time::Duration::from_millis(1100));
         create_backup_with_progress(&conn, &user, "Backup-2026!", |_| {}).unwrap();
         assert_ne!(std::fs::read(&blobs[0]).unwrap(), bytes, "the damaged copy was replaced");

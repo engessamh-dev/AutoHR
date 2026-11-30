@@ -154,7 +154,7 @@ test("email alerts: tested before turned on, then sends and lists employees with
       if (command === "cmd_run_document_alert_emails") {
         window.emailSettings.sent_count += 2;
         window.emailSettings.last_run = "2026-11-30 15:40";
-        return { ran: true, sent: 2, failed: 0, skipped_no_email: ["مريم علي حسن — جواز السفر", "حسن كريم جاسم — البطاقة الوطنية"], error: null };
+        return { ran: true, sent: 2, failed: 0, skipped_no_email: ["مريم علي حسن — جواز السفر", "حسن كريم جاسم — البطاقة الوطنية"], error: null, remaining: window.emailRemaining ?? 0 };
       }
       return previous(command, args);
     };
@@ -202,5 +202,13 @@ test("email alerts: tested before turned on, then sends and lists employees with
   await page.locator("#btn-run-email").click();
   await expect(page.locator("#email-run-summary")).toContainText("أُرسلت رسالتان");
   await expect(page.locator(".email-skipped-list li")).toHaveCount(2);
+  await expect(page.locator("#email-run-summary")).not.toContainText("حد الإرسال");
+  // Over the limit per check: the rest are named as waiting for the next checks.
+  await page.evaluate(() => { window.emailRemaining = 120; });
+  await page.locator("#btn-run-email").click();
+  await expect(page.locator("#email-run-summary")).toContainText("لم تُرسل 120");
+  await expect(page.locator("#email-run-summary")).toContainText("حد الإرسال");
+  await page.evaluate(() => { window.emailRemaining = 0; });
+  await page.locator("#btn-run-email").click();
   if (process.env.EMAIL_SHOTS) await page.screenshot({ path: `${process.env.EMAIL_SHOTS}/2-tested-and-on.png`, fullPage: true });
 });

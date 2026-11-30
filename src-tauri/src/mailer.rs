@@ -41,6 +41,13 @@ const KEY_VERIFIED_NOTE: &str = "email_alerts_verified_note";
 /// on, so an old database does not send a flood of mail about long-dead documents.
 pub const EXPIRED_GRACE_DAYS: i64 = 30;
 
+/// At most this many emails per check (the automatic one runs every 15 minutes; the rest go out at
+/// the next checks), so turning the option on with many due documents sends them over time.
+pub const MAX_PER_CHECK: usize = 50;
+/// At most this many emails in any 24 hours, below the daily limit of common mail services
+/// (Gmail: about 500), which block an account that goes over it.
+pub const MAX_PER_DAY: i64 = 400;
+
 /// One check at a time: two overlapping checks could otherwise both send the same email.
 static RUNNING: Mutex<()> = Mutex::new(());
 
@@ -97,6 +104,8 @@ pub struct EmailRunSummary {
     /// «الاسم — المستمسك» for each due document whose employee has no valid email address.
     pub skipped_no_email: Vec<String>,
     pub error: Option<String>,
+    /// Due emails left for the next checks by the limits per check and per day.
+    pub remaining: usize,
 }
 
 /// A document that has reached its email time and was not emailed for this expiry date.
@@ -455,35 +464,22 @@ fn friendly_error(error: &lettre::transport::smtp::Error) -> String {
     format!("{reason} ({detail})")
 }
 
-fn send_one(account: &Account, to: &str, to_name: &str, subject: &str, text: &str, html: &str) -> Result<(), String> {
-    use lettre::message::{header::ContentType, Mailbox, MultiPart, SinglePart};
+/// The connection to the mail server for one round of emails. The first email opens it and signs
+/// in; the next ones go over the same connection (signing in again for every email made mail
+/// services such as Gmail treat a round of reminders as suspicious and block the account).
+fn transport(account: &Account) -> Result<lettre::SmtpTransport, String> {
     use lettre::transport::smtp::authentication::Credentials;
     use lettre::transport::smtp::client::{Tls, TlsParameters};
-    use lettre::{SmtpTransport, Transport};
+    use lettre::transport::smtp::PoolConfig;
 
     if rustls::crypto::CryptoProvider::get_default().is_none() {
         let _ = rustls::crypto::ring::default_provider().install_default();
     }
-    let from = Mailbox::new(
-        Some(account.from_name.trim()).filter(|n| !n.is_empty()).map(str::to_string),
-        account.from.parse().map_err(|_| "عنوان المرسل غير صحيح".to_string())?,
-    );
-    let to = Mailbox::new(
-        Some(to_name.trim()).filter(|n| !n.is_empty()).map(str::to_string),
-        to.parse().map_err(|_| "عنوان المستلم غير صحيح".to_string())?,
-    );
-    let message = lettre::Message::builder()
-        .from(from)
-        .to(to)
-        .subject(subject)
-        .multipart(MultiPart::alternative()
-            .singlepart(SinglePart::builder().header(ContentType::TEXT_PLAIN).body(text.to_string()))
-            .singlepart(SinglePart::builder().header(ContentType::TEXT_HTML).body(html.to_string())))
-        .map_err(|e| e.to_string())?;
     let tls = || TlsParameters::new(account.host.clone()).map_err(|e| friendly_error(&e));
-    let builder = SmtpTransport::builder_dangerous(account.host.as_str())
+    let builder = lettre::SmtpTransport::builder_dangerous(account.host.as_str())
         .port(account.port)
         .timeout(Some(std::time::Duration::from_secs(30)))
+        .pool_config(PoolConfig::new().max_size(1))
         .tls(match account.security.as_str() {
             "tls" => Tls::Wrapper(tls()?),
             "none" => Tls::None,
@@ -494,7 +490,42 @@ fn send_one(account: &Account, to: &str, to_name: &str, subject: &str, text: &st
     } else {
         builder.credentials(Credentials::new(account.username.clone(), account.password.clone()))
     };
-    builder.build().send(&message).map(|_| ()).map_err(|e| friendly_error(&e))
+    Ok(builder.build())
+}
+
+/// Sends one email over `connection`, opening it first when this is the round's first email.
+fn send_over(connection: &mut Option<lettre::SmtpTransport>, account: &Account, to: &str, to_name: &str, subject: &str, text: &str, html: &str) -> Result<(), String> {
+    use lettre::Transport;
+    let message = build_message(account, to, to_name, subject, text, html)?;
+    if connection.is_none() { *connection = Some(transport(account)?); }
+    let result = connection.as_ref().expect("opened above").send(&message).map(|_| ()).map_err(|e| friendly_error(&e));
+    // After a failure the next round starts with a new connection.
+    if result.is_err() { *connection = None; }
+    result
+}
+
+fn send_one(account: &Account, to: &str, to_name: &str, subject: &str, text: &str, html: &str) -> Result<(), String> {
+    send_over(&mut None, account, to, to_name, subject, text, html)
+}
+
+fn build_message(account: &Account, to: &str, to_name: &str, subject: &str, text: &str, html: &str) -> Result<lettre::Message, String> {
+    use lettre::message::{header::ContentType, Mailbox, MultiPart, SinglePart};
+    let from = Mailbox::new(
+        Some(account.from_name.trim()).filter(|n| !n.is_empty()).map(str::to_string),
+        account.from.parse().map_err(|_| "عنوان المرسل غير صحيح".to_string())?,
+    );
+    let to = Mailbox::new(
+        Some(to_name.trim()).filter(|n| !n.is_empty()).map(str::to_string),
+        to.parse().map_err(|_| "عنوان المستلم غير صحيح".to_string())?,
+    );
+    lettre::Message::builder()
+        .from(from)
+        .to(to)
+        .subject(subject)
+        .multipart(MultiPart::alternative()
+            .singlepart(SinglePart::builder().header(ContentType::TEXT_PLAIN).body(text.to_string()))
+            .singlepart(SinglePart::builder().header(ContentType::TEXT_HTML).body(html.to_string())))
+        .map_err(|e| e.to_string())
 }
 
 fn company_name(conn: &Connection) -> String {
@@ -545,8 +576,9 @@ fn send_test_with(
 /// The automatic check: sends each reminder once. Quietly does nothing when the option is off or
 /// the account is not tested.
 pub fn run(conn: &Connection, today: NaiveDate) -> AppResult<EmailRunSummary> {
+    let mut connection = None;
     run_with(conn, today, None, |account, due, subject, text, html| {
-        send_one(account, due.email.as_deref().unwrap_or_default(), &due.employee_name, subject, text, html)
+        send_over(&mut connection, account, due.email.as_deref().unwrap_or_default(), &due.employee_name, subject, text, html)
     })
 }
 
@@ -555,8 +587,9 @@ pub fn run(conn: &Connection, today: NaiveDate) -> AppResult<EmailRunSummary> {
 /// automatic reminders still follow their own schedule.
 pub fn run_manual(conn: &Connection, username: &str, today: NaiveDate) -> AppResult<EmailRunSummary> {
     assert_permission(conn, username, "settings.manage")?;
+    let mut connection = None;
     run_with(conn, today, Some(username), |account, due, subject, text, html| {
-        send_one(account, due.email.as_deref().unwrap_or_default(), &due.employee_name, subject, text, html)
+        send_over(&mut connection, account, due.email.as_deref().unwrap_or_default(), &due.employee_name, subject, text, html)
     })
 }
 
@@ -575,11 +608,20 @@ fn run_with(
     if !is_verified(conn, &account) { return Ok(summary); }
     summary.ran = true;
     let company = company_name(conn);
+    // Emails sent (automatic and manual) in the last 24 hours count towards the daily limit.
+    let sent_today: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM activity_log WHERE action='SEND_DOCUMENT_EXPIRY_EMAIL' AND result='Success' AND created_at>=datetime('now','-1 day')",
+        [], |r| r.get(0))?;
+    let mut allowance = MAX_PER_CHECK.min(usize::try_from(MAX_PER_DAY - sent_today).unwrap_or(0));
+    let mut stopped = false;
     for due in collect_due(conn, today, manual_by.is_some())? {
         let Some(email) = due.email.clone() else {
             summary.skipped_no_email.push(format!("{} — {}", due.employee_name, due.document_name));
             continue;
         };
+        if stopped { continue; }
+        if allowance == 0 { summary.remaining += 1; continue; }
+        allowance -= 1;
         let (subject, text, html) = compose(&due, &company);
         match send(&account, &due, &subject, &text, &html) {
             Ok(()) => {
@@ -605,8 +647,9 @@ fn run_with(
                 summary.failed += 1;
                 summary.error.get_or_insert(error);
                 // The same failure (no internet, wrong password) stops this round: the rest are
-                // tried again at the next check rather than failing one by one.
-                break;
+                // tried again at the next check rather than failing one by one. The employees
+                // without an address are still listed.
+                stopped = true;
             }
         }
     }
@@ -734,6 +777,32 @@ mod tests {
         assert_eq!(summary.sent, 0);
         assert_eq!(summary.skipped_no_email.len(), 2);
         assert!(summary.skipped_no_email.iter().any(|s| s.contains("مريم علي") && s.contains("جواز السفر")));
+    }
+
+    #[test]
+    fn many_due_emails_go_out_in_rounds_within_the_daily_limit() {
+        let conn = conn();
+        enable(&conn);
+        for n in 0..(MAX_PER_CHECK + 20) {
+            employee(&conn, &format!("E{n}"), &format!("موظف {n}"), Some(&format!("e{n}@example.com")), Some("2026-12-10"), None);
+        }
+        let connections = std::cell::Cell::new(0);
+        let round = || run_with(&conn, day("2026-11-30"), None, |_, _, _, _, _| { connections.set(connections.get() + 1); Ok(()) }).unwrap();
+        let first = round();
+        assert_eq!((first.sent, first.remaining), (MAX_PER_CHECK, 20));
+        let second = round();
+        assert_eq!((second.sent, second.remaining), (20, 0));
+        assert_eq!(round().sent, 0);
+        // 70 sent so far; with 300 more in the last 24 hours only 30 are left for today.
+        conn.execute_batch("UPDATE email_alert_sent SET doc_key = doc_key || ':old'").unwrap();
+        for _ in 0..300 {
+            log_activity(&conn, "system", "SEND_DOCUMENT_EXPIRY_EMAIL", Some("employee"), Some(1), None, None);
+        }
+        let limited = round();
+        assert_eq!((limited.sent, limited.remaining), (30, 40));
+        let full = round();
+        assert_eq!((full.sent, full.remaining), (0, 40));
+        assert_eq!(connections.get(), 100);
     }
 
     #[test]
