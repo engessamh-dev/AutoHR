@@ -8,6 +8,12 @@
  *   3. «القسم والشعبة»: names shown in page headers, reports and the login screen.
  * Then the recovery code («رمز الاستعادة») is shown once, and the program opens signed in.
  *
+ * «السابق» and the finished step tabs go back without losing what was typed. Nothing is written
+ * to disk until «إنهاء الإعداد»: step 1 only checks the folders, so going back and choosing other
+ * folders never leaves an empty database behind. The one exception is a data folder that already
+ * holds a database: it is opened at once (it may already have its administrator), and from then
+ * on step 1 can no longer be changed.
+ *
  * Data folder unavailable (disk unplugged, network share offline): the app never creates a new
  * empty database; the user reconnects the disk and retries, or points to the folder that holds it.
  */
@@ -45,8 +51,11 @@ function setError(id, message) {
   el.classList.toggle("hidden", !message);
 }
 
-/** Shows one step of the wizard and marks the indicator. `null` hides the indicator (recovery mode). */
-function showStep(step, { indicator = true } = {}) {
+/**
+ * Shows one step of the wizard and marks the indicator. `indicator: false` hides the indicator
+ * (recovery mode). `canOpen(step)` says which finished steps can be clicked to go back to.
+ */
+function showStep(step, { indicator = true, canOpen = () => false } = {}) {
   for (const name of ["folders", "admin", "unit", "code"]) {
     $(`setup-step-${name}`).classList.toggle("hidden", name !== step);
   }
@@ -55,8 +64,13 @@ function showStep(step, { indicator = true } = {}) {
   const order = ["folders", "admin", "unit"];
   steps.querySelectorAll("li").forEach(li => {
     const index = order.indexOf(li.dataset.step);
+    const done = index < order.indexOf(step);
+    const open = done && canOpen(li.dataset.step);
     li.classList.toggle("is-current", li.dataset.step === step);
-    li.classList.toggle("is-done", index < order.indexOf(step));
+    li.classList.toggle("is-done", done);
+    li.classList.toggle("is-link", open);
+    if (open) { li.setAttribute("role", "button"); li.tabIndex = 0; li.title = "الرجوع إلى هذه الخطوة"; }
+    else { li.removeAttribute("role"); li.removeAttribute("tabindex"); li.removeAttribute("title"); }
     if (li.dataset.step === step) li.setAttribute("aria-current", "step"); else li.removeAttribute("aria-current");
   });
   $(`setup-step-${step}`).querySelector("input:not([type=checkbox]), button")?.focus();
@@ -74,8 +88,13 @@ function existingDatabaseAlert(dataRoot) {
     + `</div></div>`;
 }
 
-/** Step 1: data and backup folders. Resolves once a database is open. */
-function runFolderStep(status, { firstRun }) {
+/**
+ * Step 1: data and backup folders. Calls `onDone` after every successful «التالي»/«حفظ ومتابعة»
+ * (the user may come back and press it again) with `{ saved: true }` once a database is open, or,
+ * on first run with a new data folder, `{ saved: false, data_root, backup_root }`: the folders
+ * are only checked here and created when the wizard finishes.
+ */
+function runFolderStep(status, { firstRun, onDone }) {
   const form = $("setup-form");
   const dataInput = $("setup-data-root");
   const backupInput = $("setup-backup-root");
@@ -99,6 +118,7 @@ function runFolderStep(status, { firstRun }) {
   dataInput.value = status.data_root || status.suggested_data_root || "";
   backupInput.value = status.backup_root || status.suggested_backup_root || "";
   if (status.state === "open_failed" && status.message) showError(status.message);
+  if (firstRun) submit.textContent = "التالي";
   showStep("folders", { indicator: firstRun });
 
   const check = async () => {
@@ -140,43 +160,63 @@ function runFolderStep(status, { firstRun }) {
   // reason the database could not be opened stays on screen until the user changes something.
   if (firstRun) check();
 
-  return new Promise(resolve => {
-    retry.addEventListener("click", async () => {
-      showError("");
-      try {
-        const current = await api.retryDataFolder();
-        if (current.state === "ready") { resolve(); return; }
-        showError(current.message || TEXT.missingIntro);
-      } catch (err) {
-        showError(errorText(err));
+  retry.addEventListener("click", async () => {
+    showError("");
+    try {
+      const current = await api.retryDataFolder();
+      if (current.state === "ready") { onDone({ saved: true }); return; }
+      showError(current.message || TEXT.missingIntro);
+    } catch (err) {
+      showError(errorText(err));
+    }
+  });
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+    if (!dataInput.value.trim() || !backupInput.value.trim()) { showError(TEXT.needBoth); return; }
+    submit.disabled = true;
+    const label = submit.textContent;
+    submit.textContent = TEXT.busy;
+    try {
+      const checked = await check();
+      if (!checked) return;
+      // Save exactly what was shown: the program's own subfolders when they were added.
+      dataInput.value = checked.data_root;
+      backupInput.value = checked.backup_root;
+      // First run with a new data folder: nothing is created yet, see the note at the top.
+      if (firstRun && !checked.existing_database) {
+        onDone({ saved: false, data_root: checked.data_root, backup_root: checked.backup_root });
+        return;
       }
-    });
-    form.addEventListener("submit", async event => {
-      event.preventDefault();
-      if (!dataInput.value.trim() || !backupInput.value.trim()) { showError(TEXT.needBoth); return; }
-      submit.disabled = true;
-      const label = submit.textContent;
-      submit.textContent = TEXT.busy;
-      try {
-        const checked = await check();
-        if (!checked) return;
-        // Save exactly what was shown: the program's own subfolders when they were added.
-        dataInput.value = checked.data_root;
-        backupInput.value = checked.backup_root;
-        const current = await api.completeSetup(checked.data_root, checked.backup_root);
-        if (current.state === "ready") resolve();
-      } catch (err) {
-        showError(errorText(err));
-      } finally {
-        submit.disabled = false;
-        submit.textContent = label;
-      }
-    });
+      const current = await api.completeSetup(checked.data_root, checked.backup_root);
+      if (current.state === "ready") onDone({ saved: true });
+    } catch (err) {
+      showError(errorText(err));
+    } finally {
+      submit.disabled = false;
+      submit.textContent = label;
+    }
   });
 }
 
-/** Steps 2 and 3, then the recovery code. Resolves with the signed-in administrator. */
-async function runAdminSteps() {
+/**
+ * The first-run wizard. `status` is the startup status when step 1 still has to be done, or
+ * `null` when a database is already open and only its administrator is missing (step 1 is then
+ * shown as done and cannot be reopened). Resolves with the signed-in administrator, or with
+ * `null` when the chosen folder held a database that already has its accounts (login screen).
+ */
+async function runFirstRunWizard(status) {
+  // Folders chosen in step 1 and not yet created: they are created by «إنهاء الإعداد».
+  let pendingFolders = null;
+  // Step 1 can be reopened until a database is open.
+  let foldersOpen = Boolean(status);
+  let current = status ? "folders" : "admin";
+  const backToAdmin = $("setup-admin-back");
+  const go = step => {
+    current = step;
+    backToAdmin.classList.toggle("hidden", !foldersOpen);
+    showStep(step, { canOpen: target => target === "admin" || (target === "folders" && foldersOpen) });
+  };
+
   const policy = await loadPasswordPolicy({ fresh: true });
   const username = $("setup-admin-username");
   const password = $("setup-admin-password");
@@ -187,9 +227,42 @@ async function runAdminSteps() {
   const refreshRules = mountPasswordRules($("setup-admin-rules"), password, policy, () => username.value);
   username.addEventListener("input", () => { refreshRules(); setError("setup-admin-error", ""); });
   password.addEventListener("input", () => setError("setup-admin-error", ""));
-  showStep("admin");
 
   return new Promise(resolve => {
+    if (status) {
+      runFolderStep(status, {
+        firstRun: true,
+        onDone: async result => {
+          if (!result.saved) { pendingFolders = result; go("admin"); return; }
+          // The folder held a database, now open: it may already have its administrator.
+          pendingFolders = null;
+          foldersOpen = false;
+          let needsAdmin = false;
+          try { needsAdmin = (await api.getFirstRunState()).needs_admin; } catch { /* older backend */ }
+          if (!needsAdmin) { resolve(null); return; }
+          Object.assign(policy, await loadPasswordPolicy({ fresh: true }));
+          refreshRules();
+          go("admin");
+        },
+      });
+    } else {
+      go("admin");
+    }
+
+    const steps = $("setup-steps");
+    const openTab = li => {
+      if (!li?.classList.contains("is-link") || li.dataset.step === current) return;
+      go(li.dataset.step);
+    };
+    steps.addEventListener("click", event => openTab(event.target.closest("li")));
+    steps.addEventListener("keydown", event => {
+      if (event.key !== "Enter" && event.key !== " ") return;
+      event.preventDefault();
+      openTab(event.target.closest("li"));
+    });
+    backToAdmin.addEventListener("click", () => { if (foldersOpen) go("folders"); });
+    $("setup-unit-back").addEventListener("click", () => go("admin"));
+
     $("setup-admin-form").addEventListener("submit", event => {
       event.preventDefault();
       const name = username.value.trim();
@@ -199,15 +272,27 @@ async function runAdminSteps() {
         || (password.value !== confirm.value ? "كلمتا المرور غير متطابقتين" : "");
       setError("setup-admin-error", problem);
       if (problem) return;
-      showStep("unit");
+      go("unit");
     });
-    $("setup-unit-back").addEventListener("click", () => showStep("admin"));
     $("setup-unit-form").addEventListener("submit", async event => {
       event.preventDefault();
       const submit = $("setup-unit-submit");
       submit.disabled = true;
       setError("setup-unit-error", "");
       try {
+        if (pendingFolders) {
+          // Only now are the data and backup folders and the database created.
+          try {
+            const opened = await api.completeSetup(pendingFolders.data_root, pendingFolders.backup_root);
+            if (opened.state !== "ready") throw opened.message || TEXT.missingIntro;
+          } catch (err) {
+            go("folders");
+            setError("setup-error", errorText(err));
+            return;
+          }
+          pendingFolders = null;
+          foldersOpen = false;
+        }
         const result = await api.completeFirstRun({
           username: username.value.trim(),
           password: password.value,
@@ -219,7 +304,7 @@ async function runAdminSteps() {
       } catch (err) {
         const message = errorText(err);
         // A password refused by the program belongs to step 2.
-        if (/كلمة المرور|اسم المستخدم/.test(message)) { showStep("admin"); setError("setup-admin-error", message); }
+        if (/كلمة المرور|اسم المستخدم/.test(message)) { go("admin"); setError("setup-admin-error", message); }
         else setError("setup-unit-error", message);
       } finally {
         submit.disabled = false;
@@ -259,17 +344,25 @@ export async function runStartupGate() {
   const hide = () => { screen.classList.add("hidden"); login.classList.remove("hidden"); };
 
   const firstRun = status.state === "needs_setup";
-  // A brand-new installation has nothing "new" to announce.
-  if (firstRun) markWhatsNewSeen();
+  if (firstRun) {
+    // A brand-new installation has nothing "new" to announce.
+    markWhatsNewSeen();
+    show();
+    const user = await runFirstRunWizard(status);
+    if (!user) { hide(); return null; }
+    screen.classList.add("hidden");
+    return user;
+  }
   if (status.state !== "ready") {
     show();
-    await runFolderStep(status, { firstRun });
+    await new Promise(resolve => runFolderStep(status, { firstRun: false, onDone: resolve }));
   }
+  // The wizard was left after its database was created: finish the administrator here.
   let needsAdmin = false;
   try { needsAdmin = (await api.getFirstRunState()).needs_admin; } catch { /* older backend */ }
   if (!needsAdmin) { hide(); return null; }
   show();
-  const user = await runAdminSteps();
+  const user = await runFirstRunWizard(null);
   screen.classList.add("hidden");
   return user;
 }
