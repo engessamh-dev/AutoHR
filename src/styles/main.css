@@ -1234,3 +1234,4 @@ html[data-ui-scale] #app-shell { height: calc(100vh / var(--ui-scale)); }
 .family-chip::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
 .family-alert-who{color:var(--ui-text-muted)}
 :root[data-theme="light"]{--family-accent:#6d28d9}
+.emp-doc-cell .family-chip{margin-inline-start:8px}.family-tab-chip{margin-inline-start:6px;padding:0 7px;font-size:10px}.family-tab-chip::before{display:none}.emp-row-head .family-chip{margin-inline-start:4px}
