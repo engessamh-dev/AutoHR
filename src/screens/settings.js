@@ -529,7 +529,7 @@ export async function renderSettings(container, user, ctx) {
       ${canSettings ? `<div class="card settings-block" data-sub="locations" data-sub-label="مواقع الحفظ">
         <div class="settings-block-head">
           <p class="settings-block-title">مواقع الحفظ</p>
-          <p class="settings-block-help">يمكن نقل مجلد البيانات أو تغيير مجلد النسخ بأمان: يُنسخ كل شيء ويُتحقق منه أولًا، ويبقى الموقع القديم كما هو. ولفتح بيانات من نسخة سابقة أو من حاسبة أخرى استخدم «فتح مجلد بيانات موجود…».</p>
+          <p class="settings-block-help">يمكن نقل مجلد البيانات أو تغيير مجلد النسخ بأمان: يُنسخ كل شيء ويُتحقق منه أولًا، ويبقى الموقع القديم كما هو. ولفتح بيانات من نسخة سابقة أو من حاسبة أخرى استخدم «فتح بيانات موجودة…».</p>
         </div>
         ${(storageStatus?.warnings || []).filter(w => !isStorageWarningDismissed(storageWarningKey(w, storageStatus))).map(w => `<div class="settings-storage-warning text-xs" role="status" data-warning-key="${escHtml(storageWarningKey(w, storageStatus))}">
           <span>${escHtml(w)}</span>
@@ -541,10 +541,10 @@ export async function renderSettings(container, user, ctx) {
               <p class="settings-path-label">مجلد البيانات والمرفقات</p>
               <p id="storage-path-text" class="settings-path-value" dir="ltr">${escHtml(storageStatus?.data_root || "—")}</p>
             </div>
-            <div class="settings-path-actions">
+            <div class="settings-path-actions is-storage">
               <button id="btn-open-storage" type="button" class="btn-secondary whitespace-nowrap">فتح المجلد</button>
               ${canBackups ? `<button id="btn-move-storage" type="button" class="btn-secondary whitespace-nowrap">نقل المجلد…</button>` : ""}
-              ${canBackups ? `<button id="btn-open-existing-storage" type="button" class="btn-secondary whitespace-nowrap" title="لفتح بيانات من نسخة سابقة أو من حاسبة أخرى بدل البيانات الحالية">فتح مجلد بيانات موجود…</button>` : ""}
+              ${canBackups ? `<button id="btn-open-existing-storage" type="button" class="btn-secondary whitespace-nowrap" title="لفتح بيانات من نسخة سابقة أو من حاسبة أخرى بدل البيانات الحالية">فتح بيانات موجودة…</button>` : ""}
             </div>
           </div>
           <div class="settings-path-row">
@@ -552,7 +552,7 @@ export async function renderSettings(container, user, ctx) {
               <p class="settings-path-label">مجلد النسخ الاحتياطية</p>
               <p id="backup-path-text" class="settings-path-value" dir="ltr">${escHtml(storageStatus?.backup_root || "—")}</p>
             </div>
-            <div class="settings-path-actions">
+            <div class="settings-path-actions is-storage">
               <button id="btn-open-backup" type="button" class="btn-secondary whitespace-nowrap">فتح المجلد</button>
               <button id="btn-change-backup" type="button" class="btn-secondary whitespace-nowrap">تغيير المجلد…</button>
             </div>
@@ -793,16 +793,16 @@ export async function renderSettings(container, user, ctx) {
     }
     const upgrade = info.needs_upgrade ? "\n• البيانات من إصدار أقدم وستُحدَّث تلقائيًا، مع حفظ نسخة منها كما هي قبل التحديث." : "";
     const message = `سيعمل البرنامج على البيانات الموجودة في:\n${info.data_root}\n\n• فيها ${info.employees} موظف و${info.users} حساب و${info.files} ملف مرفق.${upgrade}\n• البيانات الحالية لا تُحذف ولا تُدمج: تبقى في مجلدها، وتُحفظ منها نسخة احتياطية مشفرة أولًا.\n• بعد التبديل تدخل باسم المستخدم وكلمة المرور الموجودين في البيانات المختارة، وقد يطلب البرنامج اعتماد البيانات المنقولة: اختر «موافق».\n\nهل تريد المتابعة؟`;
-    if (!(await confirmAction(message, { title: "فتح مجلد بيانات موجود", confirmLabel: "متابعة" }))) return;
+    if (!(await confirmAction(message, { title: "فتح بيانات موجودة", confirmLabel: "متابعة" }))) return;
     const password = await requestBackupPassword({
       title: "نسخة أمان قبل التبديل",
       message: "قبل التبديل تُنشأ نسخة احتياطية مشفرة للبيانات الحالية. أدخل كلمة مرور لها (8 أحرف على الأقل) واحتفظ بها.",
       minLength: 8,
     });
     if (!password) return;
-    const progress = openBackupProgress({ title: "فتح مجلد بيانات موجود", message: "جاري التحضير..." });
+    const progress = openBackupProgress({ title: "فتح بيانات موجودة", message: "جاري التحضير..." });
     let unlisten = null;
-    const endBusy = beginBusyTask("فتح مجلد بيانات موجود");
+    const endBusy = beginBusyTask("فتح بيانات موجودة");
     try {
       unlisten = await listen("open-existing-data-progress", event => progress.update(event.payload));
       await api.openExistingDataFolder(selected, password);

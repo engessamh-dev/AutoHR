@@ -503,9 +503,11 @@
 .backup-schedule-name{font-size:14px;font-weight:600;color:var(--ui-text-strong)}
 .backup-schedule-last{grid-column:2;font-size:12px;color:var(--ui-text-muted)}
 .backup-password-row{display:grid;gap:6px;max-width:34rem}
-.settings-path-row{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:12px 0}
+.settings-path-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:16px;padding:12px 0}
 .settings-path-actions{display:grid;grid-template-columns:repeat(2,9.5rem);gap:8px;flex:none}
 .settings-path-actions > button{justify-content:center;text-align:center}
+/* Both storage rows share three equal columns, so «فتح المجلد» and «نقل/تغيير المجلد» line up. */
+.settings-path-actions.is-storage{grid-template-columns:repeat(3,10rem)}
 .support-contact-buttons > button{min-width:9.5rem;justify-content:center;text-align:center}
 .settings-path-row + .settings-path-row{border-top:1px solid var(--ui-line)}
 .settings-path-label{font-size:13px;font-weight:600;color:var(--ui-text)}
