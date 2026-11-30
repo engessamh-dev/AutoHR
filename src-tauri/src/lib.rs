@@ -323,6 +323,90 @@ fn build_report_xlsx(headers: &[String], rows: &[Vec<String>], date_columns: &[u
     Ok(cursor.into_inner())
 }
 
+/// The employees report as an editable Word file: one right-to-left table on A4 landscape,
+/// the heading row repeated on every page, and nothing else (no logo or heading), like the print.
+fn build_report_docx(headers: &[String], rows: &[Vec<String>]) -> AppResult<Vec<u8>> {
+    if headers.is_empty() {
+        return Err(AppError::Validation("اختر عموداً واحداً على الأقل".into()));
+    }
+    // Word allows at most 63 columns in a table; with the «ت» column that leaves 62.
+    if headers.len() > 62 {
+        return Err(AppError::Validation("الأعمدة أكثر مما يتسع له جدول Word (62 عموداً)".into()));
+    }
+    // Half-points: 9 pt when the table is wide, 11 pt otherwise (as the print).
+    let size = if headers.len() > 8 { 18 } else { 22 };
+    // A4 landscape less the margins, in twentieths of a point: a narrow «ت» column, the rest shared.
+    const NUMBER_WIDTH: usize = 420;
+    let column_width = (16838 - 2 * 454 - NUMBER_WIDTH) / headers.len();
+    let grid = std::iter::once(NUMBER_WIDTH).chain(std::iter::repeat(column_width).take(headers.len()))
+        .map(|w| format!(r#"<w:gridCol w:w="{w}"/>"#)).collect::<String>();
+    let cell = |text: &str, bold: bool, fill: bool, ltr: bool, narrow: bool| -> String {
+        let width = format!(r#"<w:tcW w:w="{}" w:type="dxa"/>"#, if narrow { NUMBER_WIDTH } else { column_width });
+        let shading = if fill { r#"<w:shd w:val="clear" w:color="auto" w:fill="F3F4F6"/>"# } else { "" };
+        let bold = if bold { "<w:b/><w:bCs/>" } else { "" };
+        let rtl = if ltr { "" } else { "<w:rtl/>" };
+        let runs = text.split('\n').enumerate().map(|(i, line)| format!(
+            r#"<w:r><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial"/>{bold}{rtl}<w:sz w:val="{size}"/><w:szCs w:val="{size}"/></w:rPr>{}<w:t xml:space="preserve">{}</w:t></w:r>"#,
+            if i > 0 { "<w:br/>" } else { "" }, xml_escape(line))).collect::<String>();
+        format!(r#"<w:tc><w:tcPr>{width}{shading}</w:tcPr><w:p><w:pPr><w:bidi/><w:spacing w:before="0" w:after="0"/></w:pPr>{runs}</w:p></w:tc>"#)
+    };
+    // A cell is left-to-right when it holds no Arabic letters (numbers, dates, phone, blood type).
+    let is_ltr = |text: &str| !text.chars().any(|c| ('\u{0600}'..='\u{06FF}').contains(&c));
+    let mut table = String::new();
+    table.push_str(r#"<w:tr><w:trPr><w:tblHeader/><w:cantSplit/></w:trPr>"#);
+    table.push_str(&cell("ت", true, true, false, true));
+    for header in headers { table.push_str(&cell(header, true, true, false, false)); }
+    table.push_str("</w:tr>");
+    for (index, row) in rows.iter().enumerate() {
+        table.push_str(r#"<w:tr><w:trPr><w:cantSplit/></w:trPr>"#);
+        table.push_str(&cell(&(index + 1).to_string(), false, false, true, true));
+        for col in 0..headers.len() {
+            let value = row.get(col).map(String::as_str).unwrap_or("");
+            table.push_str(&cell(value, false, false, is_ltr(value), false));
+        }
+        table.push_str("</w:tr>");
+    }
+    let border = r#"w:val="single" w:sz="4" w:space="0" w:color="D1D5DB""#;
+    let document = format!(r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+<w:body>
+<w:tbl><w:tblPr><w:bidiVisual/><w:tblW w:w="5000" w:type="pct"/><w:tblLayout w:type="fixed"/>
+<w:tblBorders><w:top {border}/><w:left {border}/><w:bottom {border}/><w:right {border}/><w:insideH {border}/><w:insideV {border}/></w:tblBorders>
+<w:tblCellMar><w:left w:w="60" w:type="dxa"/><w:right w:w="60" w:type="dxa"/></w:tblCellMar></w:tblPr>
+<w:tblGrid>{grid}</w:tblGrid>
+{table}</w:tbl>
+<w:p><w:pPr><w:bidi/><w:spacing w:before="0" w:after="0"/></w:pPr></w:p>
+<w:sectPr><w:pgSz w:w="16838" w:h="11906" w:orient="landscape"/><w:pgMar w:top="510" w:right="454" w:bottom="680" w:left="454" w:header="284" w:footer="284" w:gutter="0"/><w:bidi/></w:sectPr>
+</w:body>
+</w:document>"#);
+    let content_types = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+<Default Extension="xml" ContentType="application/xml"/>
+<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
+</Types>"#;
+    let root_rels = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
+</Relationships>"#;
+    let mut cursor = std::io::Cursor::new(Vec::new());
+    {
+        let mut zip = zip::ZipWriter::new(&mut cursor);
+        let options = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Deflated);
+        for (name, content) in [
+            ("[Content_Types].xml", content_types),
+            ("_rels/.rels", root_rels),
+            ("word/document.xml", document.as_str()),
+        ] {
+            zip.start_file(name, options).map_err(|e| AppError::Other(e.to_string()))?;
+            zip.write_all(content.as_bytes()).map_err(|e| AppError::Other(e.to_string()))?;
+        }
+        zip.finish().map_err(|e| AppError::Other(e.to_string()))?;
+    }
+    Ok(cursor.into_inner())
+}
+
 #[tauri::command]
 fn cmd_select_scanner_device(state: State<DbState>, sess: State<SessionState>) -> Result<String, AppError> {
     let conn = state.conn()?;
@@ -1240,6 +1324,17 @@ async fn cmd_restore_backup(window: Window, state: State<'_, DbState>, sess: Sta
     Ok(())
 }
 
+/// Saves the employees report as a Word file, and records it.
+#[tauri::command] fn cmd_save_report_docx(state: State<DbState>, sess: State<SessionState>, destination_path: String, headers: Vec<String>, rows: Vec<Vec<String>>) -> Result<(), AppError> {
+    let conn = state.conn()?;
+    let user = authorize(&conn, &sess, "employees.view")?;
+    let document = build_report_docx(&headers, &rows)?;
+    std::fs::write(&destination_path, document).map_err(|e| AppError::Other(e.to_string()))?;
+    log_activity(&conn, &user, "EXPORT_REPORT_WORD", Some("report"), None, file_name_of(&destination_path).as_deref(),
+        Some(&report_log_details(rows.len(), &headers)));
+    Ok(())
+}
+
 fn file_name_of(path: &str) -> Option<String> {
     std::path::Path::new(path).file_name().map(|n| n.to_string_lossy().into_owned())
 }
@@ -1675,7 +1770,7 @@ pub fn run() {
             cmd_get_document_types, cmd_set_document_types,
             cmd_inspect_backup, cmd_list_backups, cmd_last_full_export, cmd_get_job_lists, cmd_set_job_lists,
             cmd_create_backup, cmd_restore_backup, cmd_audit_document_view, cmd_audit_document_download, cmd_download_document,
-            cmd_get_document_preview_path, cmd_read_document, cmd_print_document, cmd_print_employee_documents, cmd_save_report_xlsx,
+            cmd_get_document_preview_path, cmd_read_document, cmd_print_document, cmd_print_employee_documents, cmd_save_report_xlsx, cmd_save_report_docx,
         ])
         .run(tauri::generate_context!())
         .expect("error while running application");
@@ -1765,6 +1860,25 @@ mod report_export_tests {
         let mut workbook = String::new();
         archive.by_name("xl/workbook.xml").unwrap().read_to_string(&mut workbook).unwrap();
         assert!(workbook.contains("_xlnm.Print_Titles"));
+    }
+
+    #[test]
+    fn report_docx_is_one_rtl_table_with_a_repeated_heading_and_no_header() {
+        let bytes = build_report_docx(
+            &["الاسم الرباعي".to_string(), "الهاتف".to_string()],
+            &[vec!["سيف & ناظم".to_string(), "07700000001".to_string()]],
+        ).unwrap();
+        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+        let mut document = String::new();
+        archive.by_name("word/document.xml").unwrap().read_to_string(&mut document).unwrap();
+        assert!(document.contains("<w:bidiVisual/>"));
+        assert!(document.contains("<w:tblHeader/>"));
+        assert!(document.contains(r#"w:orient="landscape""#));
+        assert!(document.contains("سيف &amp; ناظم"));
+        assert!(document.contains("07700000001"));
+        assert_eq!(document.matches("<w:tbl>").count(), 1);
+        assert!(!document.contains("<w:drawing"));
+        assert!(build_report_docx(&[], &[]).is_err());
     }
 
     #[test]

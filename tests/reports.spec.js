@@ -23,8 +23,8 @@ async function openReports(page, employees, { storage = {}, company } = {}) {
       if (command === "cmd_list_employees") return JSON.parse(JSON.stringify(employees));
       if (command === "cmd_get_company_config") return company ?? { company_name: "الشركة", department_name: "قسم الإعدادات", division_name: "شعبة الإعدادات" };
       if (command === "cmd_get_document_alert_rules") return null;
-      if (command === "cmd_save_report_xlsx" || command === "cmd_audit_report_print") { window.calls.push({ command, args }); return null; }
-      if (command === "plugin:dialog|save") { window.calls.push({ command, args }); return "C:\\report.xlsx"; }
+      if (command === "cmd_save_report_xlsx" || command === "cmd_save_report_docx" || command === "cmd_audit_report_print") { window.calls.push({ command, args }); return null; }
+      if (command === "plugin:dialog|save") { window.calls.push({ command, args }); return args?.options?.defaultPath?.endsWith(".docx") ? "C:\\report.docx" : "C:\\report.xlsx"; }
       return original(command, args);
     };
   }, { employees, storage, company });
@@ -142,7 +142,7 @@ test("Excel gets real dates, empty cells, an Arabic file name, and is logged by 
   expect(saved.dateColumns).toEqual([1]);
 });
 
-test("printing many columns splits them over pages, names the company and date, and is logged", async ({ page }) => {
+test("printing many columns splits them over pages and is logged", async ({ page }) => {
   await openReports(page, [person(1), person(2)]);
   await page.evaluate(() => { window.print = () => {}; HTMLIFrameElement.prototype.focus = () => {}; });
   await page.locator("#report-select-all").click();
@@ -151,13 +151,10 @@ test("printing many columns splits them over pages, names the company and date, 
   const printed = await page.evaluate(() => {
     const doc = [...document.querySelectorAll("iframe")].pop().contentDocument;
     doc.defaultView.print = () => {};
-    return { sections: doc.querySelectorAll("section").length, headings: [...doc.querySelectorAll("section:nth-of-type(2) th")].slice(0, 2).map(th => th.textContent), meta: doc.querySelector(".meta").textContent, unit: doc.querySelector(".report-head p").textContent };
+    return { sections: doc.querySelectorAll("section").length, headings: [...doc.querySelectorAll("section:nth-of-type(2) th")].slice(0, 2).map(th => th.textContent) };
   });
   expect(printed.sections).toBeGreaterThan(1);
   expect(printed.headings).toEqual(["ت", "الاسم الرباعي واللقب"]);
-  expect(printed.meta).toContain("عدد الموظفين: 2");
-  expect(printed.meta).toContain("تاريخ الطباعة");
-  expect(printed.unit).toContain("قسم الإعدادات");
   const audit = await page.evaluate(() => window.calls.find(c => c.command === "cmd_audit_report_print").args);
   expect(audit.employeeCount).toBe(2);
 });
@@ -175,17 +172,32 @@ test("a vehicle in the vehicles list counts for the document status (and the exp
   await expect(cells(page, 0).nth(2)).toHaveText("منتهٍ: سنوية المركبة \u20681\u2069");
 });
 
-test("the printed logo has no background unless «خلفية الشعار» is ticked, and the choice is remembered", async ({ page }) => {
+test("the printed report (and PDF) holds only the employees table: no logo, title, company or summary line", async ({ page }) => {
   await openReports(page, [person(1)]);
   await page.evaluate(() => { window.print = () => {}; HTMLIFrameElement.prototype.focus = () => {}; });
-  const printedLogo = async () => {
-    await page.locator("#report-print").click();
-    await expect.poll(() => page.evaluate(() => document.querySelectorAll("iframe").length)).toBeGreaterThan(0);
-    return page.evaluate(() => [...document.querySelectorAll("iframe")].pop().contentDocument.querySelector(".report-head img").getAttribute("src"));
-  };
-  await expect(page.locator("#report-logo-bg")).not.toBeChecked();
-  expect(await printedLogo()).toContain("company-logo-print");
-  await page.locator("#report-logo-bg").check();
-  expect(await page.evaluate(() => localStorage.getItem("autohr.reportBuilder.logoBackground"))).toBe("1");
-  expect(await printedLogo()).toMatch(/company-logo\.png/);
+  await expect(page.locator("#report-logo-show, #report-logo-bg")).toHaveCount(0);
+  await page.locator("#report-print").click();
+  await expect.poll(() => page.evaluate(() => document.querySelectorAll("iframe").length)).toBeGreaterThan(0);
+  const printed = await page.evaluate(() => {
+    const body = [...document.querySelectorAll("iframe")].pop().contentDocument.body;
+    return { images: body.querySelectorAll("img").length, headers: body.querySelectorAll("header, h1, .meta").length, firstChild: body.firstElementChild.tagName, rows: body.querySelectorAll("tbody tr").length };
+  });
+  expect(printed).toEqual({ images: 0, headers: 0, firstChild: "SECTION", rows: 1 });
+});
+
+test("Word export sends the same table the print shows, with an Arabic file name", async ({ page }) => {
+  await openReports(page, [person(1), person(2, { is_active: 1 })]);
+  await columns(page, ["full_name", "phone"]);
+  await page.locator("#report-word").click();
+  await expect.poll(() => page.evaluate(() => window.calls.filter(c => c.command === "cmd_save_report_docx").length)).toBe(1);
+  const { dialog, saved } = await page.evaluate(() => ({
+    dialog: window.calls.find(c => c.command === "plugin:dialog|save").args,
+    saved: window.calls.find(c => c.command === "cmd_save_report_docx").args,
+  }));
+  expect(JSON.stringify(dialog)).toContain(".docx");
+  expect(JSON.stringify(dialog)).toContain("تقرير الموظفين");
+  expect(saved.destinationPath).toBe("C:\\report.docx");
+  expect(saved.rows.length).toBe(2);
+  expect(saved.headers.length).toBe(2);
+  expect(saved.rows[0]).toContain("07700000000");
 });
