@@ -984,6 +984,46 @@ async fn cmd_move_data_folder(window: Window, state: State<'_, DbState>, sess: S
     *sess.0.lock().unwrap() = None;
     Ok(storage::storage_status())
 }
+/// «فتح مجلد بيانات موجود»: reports what the chosen folder holds, without changing anything.
+#[tauri::command]
+fn cmd_check_existing_data_folder(state: State<DbState>, sess: State<SessionState>, path: String) -> Result<storage::ExistingDataInfo, AppError> {
+    let conn = state.conn()?;
+    let user = authorize(&conn, &sess, "settings.manage")?;
+    storage::check_existing_data(&conn, &user, std::path::Path::new(path.trim()))
+}
+/// «فتح مجلد بيانات موجود»: backs up the current data, then switches the program to a folder
+/// that already holds CNSArch data (for example from an older install or another computer).
+/// The chosen database is upgraded on open with its own PreUpgrade snapshot. config.json only
+/// changes after it opened; on any failure the program stays on the current folder. Neither
+/// folder is copied or deleted. Everyone must sign in again afterwards.
+#[tauri::command]
+async fn cmd_open_existing_data_folder(window: Window, state: State<'_, DbState>, sess: State<'_, SessionState>, path: String, password: String) -> Result<storage::StorageStatus, AppError> {
+    let user = {
+        let conn = state.conn()?;
+        authorize(&conn, &sess, "settings.manage")?
+    };
+    let app = window.app_handle().clone();
+    let progress_window = window.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<DbState>();
+        let mut guard = state.0.lock().unwrap_or_else(|e| e.into_inner());
+        let conn = guard.as_ref().ok_or(AppError::Unauthorized)?;
+        let old_root = paths::data_root();
+        let (chosen, safety) = storage::prepare_switch_to_existing(conn, &user, &password, std::path::Path::new(path.trim()), &mut |progress| {
+            let _ = progress_window.emit("open-existing-data-progress", progress);
+        })?;
+        let new_conn = storage::open_switched_data(&chosen)?;
+        log_activity(&new_conn, &user, "OPEN_EXISTING_DATA_FOLDER", Some("settings"), None, chosen.data_root.to_str(),
+            Some(&format!("from {} ; safety backup {safety}", old_root.display())));
+        activate_database(&app, &new_conn);
+        *guard = Some(new_conn);
+        Ok::<(), AppError>(())
+    })
+    .await
+    .map_err(|error| AppError::Other(error.to_string()))??;
+    *sess.0.lock().unwrap() = None;
+    Ok(storage::storage_status())
+}
 /// Opens one of the managed folders (data or backups) in Windows Explorer.
 /// The path is resolved here, never taken from the frontend.
 #[tauri::command] fn cmd_open_managed_folder(state: State<DbState>, sess: State<SessionState>, kind: String) -> Result<(), AppError> {
@@ -1048,8 +1088,10 @@ async fn cmd_run_due_auto_backups(window: Window, sess: State<'_, SessionState>,
         // The regular check while someone works is quiet: no progress window.
         let quiet = in_session.unwrap_or(false);
         match run_due_automatic_backups_with_progress(&conn, quiet, move |progress| {
-            if quiet { return; }
-            let _ = progress_window.emit("auto-backup-progress", progress);
+            // The quiet check reports on its own event: nothing is shown unless the user signs
+            // out or closes while it runs, and then the wait is shown with this progress.
+            let event = if quiet { "auto-backup-progress-quiet" } else { "auto-backup-progress" };
+            let _ = progress_window.emit(event, progress);
         }) {
             Ok(created) => Ok(created),
             Err(error) => {
@@ -1613,6 +1655,7 @@ pub fn run() {
             cmd_get_storage_path, cmd_get_backup_path, cmd_open_managed_folder,
             cmd_get_startup_status, cmd_check_setup_folders, cmd_complete_setup, cmd_retry_data_folder,
             cmd_get_storage_status, cmd_change_backup_folder, cmd_export_backup_to, cmd_move_data_folder,
+            cmd_check_existing_data_folder, cmd_open_existing_data_folder,
             cmd_check_for_update, cmd_install_update, cmd_get_release_notes,
             cmd_run_health_check, cmd_save_health_report, cmd_get_integrity_status, cmd_approve_integrity, cmd_get_support_contact, cmd_open_support_link, cmd_log_client_error, cmd_show_notification, cmd_get_auto_update, cmd_set_auto_update,
             cmd_get_auto_backup_settings, cmd_set_auto_backup_settings,

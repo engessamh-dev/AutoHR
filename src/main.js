@@ -167,6 +167,31 @@ function openAutomaticBackupProgress() {
 const IN_SESSION_BACKUP_CHECK_MS = 5 * 60 * 1000;
 let inSessionBackupTimer = null;
 let inSessionBackupPromise = null;
+let lastInSessionProgress = null;
+
+/**
+ * Signing out or closing waits for a regular backup that is already running. It can take minutes
+ * (the first backup after opening another data folder copies every attachment into the backup
+ * store), so the wait is shown with that backup's own progress instead of looking frozen.
+ */
+async function waitForInSessionBackup(showProgress) {
+  if (!showProgress) { await inSessionBackupPromise; return; }
+  const running = inSessionBackupPromise;
+  const progress = openAutomaticBackupProgress();
+  const show = payload => progress.update({
+    ...payload,
+    message: `يُكمل البرنامج نسخة احتياطية تلقائية بدأت قبل قليل، انتظر حتى تنتهي. ${payload?.message ?? ""}`.trim(),
+  });
+  show(lastInSessionProgress ?? { percent: 0 });
+  let unlisten = null;
+  try {
+    unlisten = await listen("auto-backup-progress-quiet", event => show(event.payload));
+    await running;
+  } finally {
+    if (unlisten) unlisten();
+    progress.close();
+  }
+}
 
 function startInSessionBackups() {
   stopInSessionBackups();
@@ -174,12 +199,16 @@ function startInSessionBackups() {
     if (!currentUser || automaticBackupPromise || inSessionBackupPromise) return;
     // Not marked busy: signing out or closing waits for it, then refreshes today's backup itself.
     inSessionBackupPromise = (async () => {
+      lastInSessionProgress = null;
+      let unlisten = null;
       try {
+        unlisten = await listen("auto-backup-progress-quiet", event => { lastInSessionProgress = event.payload; });
         await api.runDueAutoBackups(true);
       } catch (err) {
         // Rust records the failure in the log; one quiet line here is enough.
         console.warn("automatic backup", errorText(err));
       } finally {
+        if (unlisten) unlisten();
         inSessionBackupPromise = null;
       }
     })();
@@ -214,7 +243,7 @@ async function confirmLeaveWhileBusy(action) {
 // ── Screen routing ─────────────────────────────────────────────────────────
 async function runShutdownAutomaticBackups({ showProgress = true } = {}) {
   if (automaticBackupPromise) return automaticBackupPromise;
-  if (inSessionBackupPromise) await inSessionBackupPromise;
+  if (inSessionBackupPromise) await waitForInSessionBackup(showProgress);
   if (automaticBackupPromise) return automaticBackupPromise;
   automaticBackupPromise = (async () => {
     let progress = null;

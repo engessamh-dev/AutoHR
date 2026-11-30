@@ -128,6 +128,8 @@ export const api = {
   getStorageStatus: ()   => invoke("cmd_get_storage_status"),
   changeBackupFolder: (path) => invoke("cmd_change_backup_folder", { path }),
   moveDataFolder: (path, password) => invoke("cmd_move_data_folder", { path, password }),
+  checkExistingDataFolder: path => invoke("cmd_check_existing_data_folder", { path }),
+  openExistingDataFolder: (path, password) => invoke("cmd_open_existing_data_folder", { path, password }),
   exportBackupTo: (folder, password) => invoke("cmd_export_backup_to", { folder, password }),
 
   // First run / data folder unavailable (only work while no database is open)
