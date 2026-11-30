@@ -334,6 +334,139 @@ pub fn relocate_data(
     Ok((updated, safety))
 }
 
+/// What an existing data folder holds, shown to the administrator before switching to it.
+#[derive(Debug, Clone, Serialize)]
+pub struct ExistingDataInfo {
+    /// The folder that holds `database.db`.
+    pub data_root: String,
+    pub employees: i64,
+    pub users: i64,
+    /// Files under `Data` (attachments and branding), counted up to a limit.
+    pub files: usize,
+    /// The database comes from an older release and will be upgraded when opened.
+    pub needs_upgrade: bool,
+}
+
+fn count_files(dir: &Path, limit: usize) -> usize {
+    let mut count = 0;
+    let mut pending = vec![dir.to_path_buf()];
+    while let Some(next) = pending.pop() {
+        let Ok(entries) = std::fs::read_dir(&next) else { continue };
+        for entry in entries.flatten() {
+            match entry.file_type() {
+                Ok(kind) if kind.is_dir() => pending.push(entry.path()),
+                Ok(_) => count += 1,
+                Err(_) => {}
+            }
+            if count >= limit { return count; }
+        }
+    }
+    count
+}
+
+/// Checks a folder chosen with «فتح مجلد بيانات موجود»: it must hold a readable CNSArch
+/// database (`database.db`) and its `Data` folder, be separate from the current data folder
+/// and the backup folder, and not come from a newer release. Nothing is changed.
+pub fn check_existing_data(conn: &Connection, user: &str, chosen: &Path) -> AppResult<ExistingDataInfo> {
+    assert_permission(conn, user, "settings.manage")?;
+    assert_permission(conn, user, "backups.manage")?;
+    if chosen.as_os_str().is_empty() || !chosen.is_absolute() {
+        return Err(AppError::Validation("اختر مسارًا كاملًا لمجلد البيانات".into()));
+    }
+    if is_drive_root(chosen) {
+        return Err(AppError::Validation(
+            "اخترت قرصًا كاملًا. انقل الملف «database.db» ومجلد «Data» إلى مجلد داخل القرص (مثل G:\\CNSArch) ثم اختر ذلك المجلد.".into(),
+        ));
+    }
+    let current = paths::data_root();
+    if paths::is_same_or_inside(chosen, &current) || paths::is_same_or_inside(&current, chosen) {
+        return Err(AppError::Validation("هذا هو مجلد البيانات الحالي أو جزء منه. اختر مجلد البيانات الآخر الذي تريد فتحه.".into()));
+    }
+    let database = chosen.join(DATABASE_FILE);
+    if !database.is_file() {
+        let hint = if chosen.file_name().is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case("Data"))
+            && chosen.parent().is_some_and(|p| p.join(DATABASE_FILE).is_file())
+        {
+            " يبدو أنك اخترت مجلد المرفقات «Data» نفسه: اختر المجلد الذي فوقه."
+        } else {
+            ""
+        };
+        return Err(AppError::Validation(format!(
+            "لم يتم العثور على الملف «{DATABASE_FILE}» في المجلد المختار. اختر المجلد الذي يحتوي على «{DATABASE_FILE}» ومجلد «Data» معًا.{hint}"
+        )));
+    }
+    if !chosen.join("Data").is_dir() {
+        return Err(AppError::Validation(format!(
+            "المجلد المختار يحتوي على «{DATABASE_FILE}» لكن بدون مجلد المرفقات «Data». ضع مجلد «Data» بجانب «{DATABASE_FILE}» حتى تبقى المرفقات مرتبطة، ثم أعد المحاولة."
+        )));
+    }
+    paths::validate_pair(chosen, &paths::backup_root())?;
+    let probe = Connection::open_with_flags(&database, OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .map_err(|e| AppError::Validation(format!("تعذر فتح قاعدة البيانات في المجلد المختار: {e}")))?;
+    let ok: String = probe.query_row("PRAGMA quick_check", [], |r| r.get(0))
+        .map_err(|e| AppError::Validation(format!("الملف «{DATABASE_FILE}» في المجلد المختار ليس قاعدة بيانات صالحة: {e}")))?;
+    if ok != "ok" {
+        return Err(AppError::Validation("قاعدة البيانات في المجلد المختار تالفة ولا يمكن استخدامها.".into()));
+    }
+    let count = |table: &str| -> AppResult<i64> {
+        probe.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get(0)).map_err(|_| {
+            AppError::Validation(format!("الملف «{DATABASE_FILE}» في المجلد المختار ليس قاعدة بيانات لهذا البرنامج."))
+        })
+    };
+    let (employees, users) = (count("employees")?, count("users")?);
+    let version = crate::db::schema_version(&probe)?;
+    if version > crate::db::SCHEMA_VERSION {
+        return Err(AppError::Validation(
+            "هذه البيانات من إصدار أحدث من البرنامج المثبت. حدّث البرنامج أولًا ثم افتحها.".into(),
+        ));
+    }
+    drop(probe);
+    paths::ensure_writable(chosen)?;
+    Ok(ExistingDataInfo {
+        data_root: chosen.to_string_lossy().into_owned(),
+        employees,
+        users,
+        files: count_files(&chosen.join("Data"), 100_000),
+        needs_upgrade: version < crate::db::SCHEMA_VERSION,
+    })
+}
+
+/// First half of «فتح مجلد بيانات موجود»: checks the chosen folder again and writes an
+/// encrypted, verified safety backup of the CURRENT data to `Backups/PreSwitch`. The caller
+/// then opens the chosen database (which upgrades it, with its own PreUpgrade snapshot) and
+/// only after it opens records the new folder in config.json. Neither folder is modified here.
+pub fn prepare_switch_to_existing(
+    conn: &Connection,
+    user: &str,
+    password: &str,
+    chosen: &Path,
+    progress: &mut dyn FnMut(BackupProgress),
+) -> AppResult<(AppPaths, String)> {
+    check_existing_data(conn, user, chosen)?;
+    progress(backup_progress(2, "جاري إنشاء نسخة احتياطية للبيانات الحالية قبل التبديل..."));
+    let mut nested = |p: BackupProgress| progress(backup_progress(2 + (u16::from(p.percent) * 80 / 100) as u8, &p.message));
+    let safety = create_backup_at(conn, user, password, "PreSwitch", &mut nested).map_err(|error| {
+        AppError::Validation(format!("تعذر إنشاء نسخة الأمان للبيانات الحالية، لذلك لم يتم التبديل: {error}"))
+    })?;
+    progress(backup_progress(85, "جاري فتح البيانات المختارة وتحديثها إذا لزم..."));
+    Ok((AppPaths { data_root: chosen.to_path_buf(), backup_root: paths::backup_root() }, safety))
+}
+
+/// Second half of «فتح مجلد بيانات موجود»: opens (and if needed upgrades) the chosen database,
+/// then records it in config.json. On any failure the previous folders stay in effect and
+/// config.json is unchanged.
+pub fn open_switched_data(chosen: &AppPaths) -> AppResult<Connection> {
+    let previous = paths::current();
+    paths::set_current(Some(chosen.clone()));
+    let opened = crate::db::open_at(&chosen.data_root.join(DATABASE_FILE), false)
+        .map_err(|error| error.to_string())
+        .and_then(|conn| paths::write_config(chosen).map(|_| conn).map_err(|error| error.to_string()));
+    opened.map_err(|error| {
+        paths::set_current(previous);
+        AppError::Validation(format!("تعذر فتح البيانات في المجلد المختار، وبقي البرنامج على المجلد الحالي دون تغيير: {error}"))
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -500,6 +633,80 @@ mod tests {
         assert_eq!(paths::data_root(), data);
         // Backup folder inside the target is also rejected.
         assert!(relocate_data(&conn, &user, "Backup-Pass-2026", &backups.join("x"), &mut |_| {}).is_err());
+    }
+
+    /// A data folder as an older release left it: database.db (older schema) beside Data.
+    fn old_data_folder(root: &Path) {
+        std::fs::create_dir_all(root.join("Data/Files/Employees/1")).unwrap();
+        std::fs::write(root.join("Data/Files/Employees/1/card.pdf"), b"%PDF-1.4 old attachment").unwrap();
+        let conn = Connection::open(root.join(DATABASE_FILE)).unwrap();
+        conn.execute_batch(include_str!("test_fixtures/schema_v1_0_3_42e8a5e.sql")).unwrap();
+        conn.execute("INSERT INTO users(username,password,role) VALUES('old_admin','$2b$12$fixturehash','system_admin')", []).unwrap();
+        conn.execute("INSERT INTO employees(employee_number,full_name) VALUES('E-001','موظف قديم')", []).unwrap();
+    }
+
+    #[test]
+    fn existing_data_folder_is_checked_backed_up_and_opened_without_copying() {
+        let env = env();
+        let data = env.root.join("new-data");
+        let backups = env.root.join("backups");
+        let conn = complete_setup(&data, &backups, false).unwrap();
+        let user = admin(&conn);
+        let old = env.root.join("CNSArch");
+        old_data_folder(&old);
+
+        let info = check_existing_data(&conn, &user, &old).unwrap();
+        assert_eq!((info.employees, info.users, info.files, info.needs_upgrade), (1, 1, 1, true));
+
+        let (chosen, safety) = prepare_switch_to_existing(&conn, &user, "Backup-Pass-2026", &old, &mut |_| {}).unwrap();
+        assert!(Path::new(&safety).starts_with(backups.join("PreSwitch")));
+        assert_eq!(paths::data_root(), data, "nothing switches before the database opens");
+        drop(conn);
+        let opened = open_switched_data(&chosen).unwrap();
+        assert_eq!(crate::db::schema_version(&opened).unwrap(), crate::db::SCHEMA_VERSION);
+        let name: String = opened.query_row("SELECT full_name FROM employees WHERE employee_number='E-001'", [], |r| r.get(0)).unwrap();
+        assert_eq!(name, "موظف قديم");
+        assert_eq!(std::fs::read(old.join("Data/Files/Employees/1/card.pdf")).unwrap(), b"%PDF-1.4 old attachment");
+        assert_eq!(list_files(&backups.join("PreUpgrade")).unwrap().len(), 1, "the old database is kept as it was");
+        assert!(data.join(DATABASE_FILE).is_file(), "the previous data stays where it was");
+        paths::set_current(None);
+        assert_eq!(
+            paths::resolve_startup().unwrap(),
+            paths::StartupState::Ready(AppPaths { data_root: old, backup_root: backups })
+        );
+    }
+
+    #[test]
+    fn existing_data_folder_refuses_wrong_choices_and_changes_nothing() {
+        let env = env();
+        let data = env.root.join("new-data");
+        let backups = env.root.join("backups");
+        let conn = complete_setup(&data, &backups, false).unwrap();
+        let user = admin(&conn);
+        let old = env.root.join("CNSArch");
+        old_data_folder(&old);
+        let message = |path: &Path| match check_existing_data(&conn, &user, path) {
+            Err(AppError::Validation(text)) => text,
+            other => panic!("expected a validation error, got {other:?}"),
+        };
+        assert!(message(&old.join("Data")).contains("اخترت مجلد المرفقات"));
+        assert!(message(&env.root.join("empty")).contains(DATABASE_FILE));
+        assert!(message(&data).contains("مجلد البيانات الحالي"));
+        assert!(message(Path::new("/")).contains("قرصًا كاملًا"));
+        let no_attachments = env.root.join("only-db");
+        std::fs::create_dir_all(&no_attachments).unwrap();
+        std::fs::copy(old.join(DATABASE_FILE), no_attachments.join(DATABASE_FILE)).unwrap();
+        assert!(message(&no_attachments).contains("Data"));
+        let not_ours = env.root.join("other-app");
+        std::fs::create_dir_all(not_ours.join("Data")).unwrap();
+        Connection::open(not_ours.join(DATABASE_FILE)).unwrap().execute_batch("CREATE TABLE t(x);").unwrap();
+        assert!(message(&not_ours).contains("ليس قاعدة بيانات لهذا البرنامج"));
+        let newer = env.root.join("newer");
+        old_data_folder(&newer);
+        Connection::open(newer.join(DATABASE_FILE)).unwrap().pragma_update(None, "user_version", crate::db::SCHEMA_VERSION + 1).unwrap();
+        assert!(message(&newer).contains("إصدار أحدث"));
+        assert_eq!(paths::data_root(), data);
+        assert!(!backups.join("PreSwitch").exists());
     }
 
     #[test]
