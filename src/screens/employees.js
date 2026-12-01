@@ -6,7 +6,7 @@ import { bindAttachmentScannerButtons } from "../attachments/integration.js";
 import { zoomToolbarHtml, mountZoomViewer } from "../attachments/zoom-viewer.js";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { open, save } from "@tauri-apps/plugin-dialog";
-import { showToast, formatDate, escHtml, debounce, confirmAction, confirmSaveChanges, AIRPORT_ZONES, errorText } from "../utils.js";
+import { showToast, formatDate, escHtml, debounce, confirmAction, chooseAction, confirmSaveChanges, AIRPORT_ZONES, errorText } from "../utils.js";
 import { addressHtml, wireAddress, readAddress, composeResidence, citySuggestions, loadAddressPlaces, addressIsEmpty } from "../address-field.js";
 import { can } from "../permissions.js";
 import { openNameReview } from "./name-review.js";
@@ -2014,7 +2014,33 @@ function renderPanel(emp) {
 
   // Delete
   panel.querySelector("#panel-delete")?.addEventListener("click", async () => {
-    if (!(await confirmAction(`تأكيد حذف الموظف "${emp.full_name}"؟`))) return;
+    // A deleted employee's name stays on the archive documents linked to them; when there are
+    // such documents, «غير نشط» is offered first, since it keeps the employee file too.
+    let linked = [];
+    try {
+      const [general, outgoing] = await Promise.all([api.listGeneralDocs(), api.listOutgoingDocs()]);
+      linked = [...(general ?? []), ...(outgoing ?? [])].filter(d => (d.employee_ids ?? []).includes(emp.id));
+    } catch { linked = []; }
+    if (linked.length) {
+      const sample = [...new Set(linked.map(d => d.issuer || d.title).filter(Boolean))].slice(0, 3).join("، ");
+      const choice = await chooseAction(
+        `«${emp.full_name}» مرتبط بـ ${linked.length} ${linked.length === 1 ? "وثيقة" : "وثائق"} في الأرشيف${sample ? ` (${sample}${linked.length > 3 ? "…" : ""})` : ""}.\n\n`
+        + `إذا حذفته تبقى الوثائق كما هي، ويبقى اسمه عليها بعلامة «موظف محذوف»، لكن يُحذف ملفه ومستمسكاته نهائيًا.\n\n`
+        + `إذا ترك العمل، الأفضل تجعله «غير نشط»: يختفي من القوائم ويبقى ملفه وكتبه.`,
+        { title: "حذف موظف مرتبط بوثائق", cancelValue: "cancel", choices: [
+          { value: "inactive", label: "جعله غير نشط", className: "btn-primary" },
+          { value: "delete", label: "حذف نهائيًا", className: "btn-danger-solid" },
+          { value: "cancel", label: "إلغاء", className: "btn-secondary" },
+        ] });
+      if (choice === "cancel") return;
+      if (choice === "inactive") {
+        _panelDraft = { ...(_panelDraft ?? emp), is_active: 0 };
+        const box = document.getElementById("f-is_active");
+        if (box) { box.checked = false; box.dispatchEvent(new Event("change", { bubbles: true })); }
+        panel.querySelector("#panel-save")?.click();
+        return;
+      }
+    } else if (!(await confirmAction(`تأكيد حذف الموظف "${emp.full_name}"؟`))) return;
     try {
       await api.deleteEmployee(emp.id);
       showToast("تم حذف الموظف");

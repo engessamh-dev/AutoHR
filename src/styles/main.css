@@ -1410,3 +1410,5 @@ html[data-ui-scale] #app-shell { height: calc(100vh / var(--ui-scale)); }
 .kind-delete{margin-inline-start:auto;width:28px;height:28px;border-radius:7px;border:0;background:transparent;color:var(--ui-text-faint);cursor:pointer}
 .kind-delete:hover:not(:disabled){color:var(--ui-danger);background:var(--ui-danger-bg,rgba(239,68,68,.12))}
 .kind-delete:disabled{opacity:.3;cursor:not-allowed}
+.doc-chip.is-deleted{background:transparent;border-style:dashed;color:var(--ui-text-muted);padding:3px 10px}
+.doc-chip-deleted{margin-inline-start:6px;font-size:10px;padding:0 6px;border-radius:999px;background:var(--ui-hover);color:var(--ui-text-faint)}

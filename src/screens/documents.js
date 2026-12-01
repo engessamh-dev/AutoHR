@@ -535,7 +535,7 @@ export async function renderDocuments(container, user, ctx) {
                   <tr class="table-row general-doc-row" data-id="${d.id}" title="${canManage ? "اضغط لتعديل الوثيقة" : "اضغط لعرض الوثيقة"}">
                     ${columns.map(key => cell(d, key)).join("")}
                     <td class="table-cell">${d.margin ? `<span class="doc-cell-clip" title="${escHtml(d.margin)}">${escHtml(d.margin)}</span>` : "—"}</td>
-                    <td class="table-cell">${employeesCell(d.employee_names ?? [])}</td>
+                    <td class="table-cell">${employeesCell([...(d.employee_names ?? []), ...(d.deleted_employee_names ?? []).map(name => `${name} (محذوف)`)])}</td>
                     <td class="table-cell">
                       <button class="btn-manage-doc-attachments" data-id="${d.id}" title="مرفقات الوثيقة" aria-label="مرفقات الوثيقة (${generalDocAttachments(d).length})"
                         style="border:none;background:transparent;cursor:pointer;padding:2px">
@@ -1573,6 +1573,7 @@ export async function renderDocuments(container, user, ctx) {
           <button type="button" class="doc-chip-remove" data-id="${id}" aria-label="إزالة ${escHtml(name)}" title="إزالة">✕</button></span>`;
       }).join("")
         + (ids.length > CHIP_LIMIT ? `<button type="button" class="doc-chip-more">${showAllChips ? "عرض أقل" : `+ ${ids.length - CHIP_LIMIT} آخرون، عرض الكل`}</button>` : "")
+        + (doc?.deleted_employee_names ?? []).map(name => `<span class="doc-chip is-deleted" title="حُذف هذا الموظف من النظام، ويبقى اسمه محفوظًا على الوثيقة">${escHtml(name)}<span class="doc-chip-deleted">موظف محذوف</span></span>`).join("")
         || `<span style="font-size:11px;color:var(--ui-text-faint)">لم يُحدد أي موظف. اكتب اسمًا في خانة البحث، أو أضف مجموعة.</span>`;
       chips.querySelector(".doc-chip-more")?.addEventListener("click", () => { showAllChips = !showAllChips; renderEmployeeChips(); });
       el.querySelector("#d-selected-count").textContent = `المحدد: ${selectedEmployeeIds.size}`;
