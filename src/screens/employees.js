@@ -288,7 +288,7 @@ function renderTable({ keepVisibleRows = false } = {}) {
               <td class="table-cell">${documentsCell(e, alertsById)}</td>
               <td class="table-cell" dir="ltr">${escHtml(e.phone ?? "—")}</td>
               <td class="table-cell">
-                <span class="badge ${e.is_active ? "badge-green" : "badge-gray"}">
+                <span class="badge ${e.is_active ? "badge-ok" : "badge-gray"}">
                   ${e.is_active ? "نشط" : "غير نشط"}
                 </span>
               </td>

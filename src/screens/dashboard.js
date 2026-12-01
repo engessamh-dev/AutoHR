@@ -1,8 +1,8 @@
 /**
  * dashboard.js — «الرئيسية»
- * Cards (employees, missing data, document alerts), the nearest document alerts, and one
- * short list of the latest archive documents. Each part loads on its own, so one failing
- * call does not hide the others.
+ * Four cards (active employees, expired documents, documents expiring soon, missing data),
+ * then «وثائق تحتاج إلى متابعة» beside «إجراءات سريعة» and «آخر الوثائق». Each part loads
+ * on its own, so one failing call does not hide the others.
  */
 import { api }        from "../api.js";
 import { buildDocumentAlerts, loadAlertRules, alertRows, bindAlertRows } from "./document-alerts.js";
@@ -10,8 +10,19 @@ import { missingFields } from "./employees.js";
 import { escHtml, formatDate, daysSince, friendlyTime, arCount } from "../utils.js";
 import { can } from "../permissions.js";
 
-const ALERTS_SHOWN = 5;
-const DOCS_SHOWN = 5;
+const ALERTS_SHOWN = 6;
+const DOCS_SHOWN = 4;
+
+const ICONS = {
+  users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.6 3.3-5.5 6.5-5.5s5.9 1.9 6.5 5.5"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14.8c2 .6 3.2 2.4 3.5 5.2"/>',
+  alert: '<path d="M12 3 2 20h20z"/><path d="M12 10v4M12 17v.5"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  file: '<path d="M6 3h8l5 5v13H6z"/><path d="M14 3v5h5"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  folder: '<path d="M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2.5h8.5A1.5 1.5 0 0 1 21 9v9.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z"/>',
+  clip: '<path d="m20.5 11.5-8.2 8.2a5 5 0 0 1-7.1-7.1l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.4 8.4a1.7 1.7 0 0 1-2.4-2.4l7.7-7.7"/>',
+};
+const icon = name => `<svg class="dash-ico" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
 
 /** Newest issue date first, as in the archive; documents entered later come first on the same date. */
 function byIssueDate(a, b) {
@@ -67,11 +78,14 @@ export async function renderDashboard(container, user, ctx) {
   const alertTone = expiredCount ? "is-bad" : soonCount ? "is-warn" : "";
 
   const quickActions = [
-    canAddEmployee && `<button type="button" id="dash-add-employee" class="btn-secondary text-sm px-3 py-1.5">+ إضافة موظف</button>`,
-    canAddDocument && `<button type="button" id="dash-add-document" class="btn-secondary text-sm px-3 py-1.5">+ إضافة وثيقة واردة</button>`,
+    canAddDocument && `<button type="button" id="dash-add-document" class="btn-primary dash-action">${icon("plus")}إضافة وثيقة واردة</button>`,
+    canAddEmployee && `<button type="button" id="dash-add-employee" class="btn-secondary dash-action">${icon("users")}إضافة موظف</button>`,
+    `<button type="button" id="dash-open-archive" class="btn-secondary dash-action">${icon("folder")}فتح أرشيف الوثائق</button>`,
   ].filter(Boolean).join("");
-  // The quick actions sit beside the cards (a fourth column), so they take no row of their own.
-  const actionsCard = quickActions ? `<div class="stat-card dashboard-actions" aria-label="إجراءات سريعة">${quickActions}</div>` : "";
+  const actionsCard = `<section class="card dash-panel" aria-label="إجراءات سريعة">
+      <header class="dash-panel-head"><h3>إجراءات سريعة</h3></header>
+      <div class="dash-actions">${quickActions}</div>
+    </section>`;
 
   const startCard = () => `
     <div class="card space-y-3 dashboard-start">
@@ -85,49 +99,47 @@ export async function renderDashboard(container, user, ctx) {
       </ol>
     </div>`;
 
-  const cards = () => employeesResult.ok ? `
-    <div class="grid grid-cols-1 sm:grid-cols-3 ${actionsCard ? "lg:grid-cols-4" : ""} gap-4">
-      <button type="button" class="stat-card stat-card-action text-right" data-open-employees="active"
-        title="فتح قائمة الموظفين النشطين">
-        <span class="stat-value">${active.length}</span>
-        <span class="stat-label">الموظفون النشطون</span>
-        <span class="stat-sub">${inactiveCount ? `و${arCount(inactiveCount, { sing: "موظف غير نشط", one: "موظف واحد غير نشط", two: "موظفان غير نشطين", few: "موظفين غير نشطين", many: "موظفًا غير نشط" })}` : "لا يوجد موظفون غير نشطين"}</span>
-      </button>
-      <button type="button" class="stat-card stat-card-action text-right ${incomplete.length ? "is-warn" : ""}" data-open-employees="incomplete"
-        title="فتح قائمة الموظفين الذين تنقص ملفاتهم بيانات أساسية">
-        <span class="stat-value">${incomplete.length}</span>
-        <span class="stat-label">ملفات ناقصة</span>
-        <span class="stat-sub">${incomplete.length ? "بيانات أساسية غير مكتملة" : "كل الملفات مكتملة"}</span>
-      </button>
-      <button id="stat-document-alerts" type="button" class="stat-card stat-card-action text-right ${alertTone}"
-        title="فتح كل تنبيهات المستمسكات">
-        <span class="stat-value">${alerts.length}</span>
-        <span class="stat-label">تنبيهات المستمسكات</span>
-        <span class="stat-sub">${alerts.length
-          ? [expiredCount && `<span class="emp-doc-tag bad">${expiredCount} منتهية</span>`, soonCount && `<span class="emp-doc-tag warn">${soonCount} قريبة النفاذ</span>`, alerts.some(a => a.family) && `<span class="family-chip">${alerts.filter(a => a.family).length} للأسرة</span>`].filter(Boolean).join(" · ")
-          : "لا يوجد ما ينتهي قريبًا"}</span>
-      </button>
-      ${actionsCard}
-    </div>` : `${failedPart("الموظفون")}${actionsCard ? `<div class="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-4 gap-4">${actionsCard}</div>` : ""}`;
+  const familyCount = alerts.filter(a => a.family).length;
+  const stat = ({ id = "", tone, ico, value, label, sub, attrs, title }) => `
+      <button type="button" ${id ? `id="${id}"` : ""} class="stat-card stat-card-action dash-stat is-${tone}" ${attrs} title="${title}">
+        <span class="dash-stat-icon">${icon(ico)}</span>
+        <span class="dash-stat-text">
+          <span class="stat-value">${value}</span>
+          <span class="stat-label">${label}</span>
+          <span class="stat-sub">${sub}</span>
+        </span>
+      </button>`;
 
-  const nearestAlerts = () => {
-    if (!employeesResult.ok || !alerts.length) return "";
+  const cards = () => employeesResult.ok ? `
+    <div class="dash-stats">
+      ${stat({ tone: "info", ico: "users", value: active.length, label: "الموظفون النشطون", attrs: 'data-open-employees="active"', title: "فتح قائمة الموظفين النشطين",
+        sub: inactiveCount ? `و${arCount(inactiveCount, { sing: "موظف غير نشط", one: "موظف واحد غير نشط", two: "موظفان غير نشطين", few: "موظفين غير نشطين", many: "موظفًا غير نشط" })}` : "لا يوجد موظفون غير نشطين" })}
+      ${stat({ id: "stat-document-alerts", tone: expiredCount ? "bad" : "calm", ico: "alert", value: expiredCount, label: "وثائق منتهية", attrs: 'data-alert-filter="expired"', title: "فتح المستمسكات المنتهية",
+        sub: expiredCount ? "تحتاج إلى تجديد" : "لا توجد وثائق منتهية" })}
+      ${stat({ tone: soonCount ? "warn" : "calm", ico: "clock", value: soonCount, label: "قريبة النفاذ", attrs: 'data-alert-filter="soon"', title: "فتح المستمسكات القريبة من النفاذ",
+        sub: soonCount ? (familyCount ? `منها ${familyCount} لأفراد الأسرة` : "خلال مدة التنبيه المحددة") : "لا يوجد ما ينتهي قريبًا" })}
+      ${stat({ tone: incomplete.length ? "missing" : "calm", ico: "file", value: incomplete.length, label: "بيانات ناقصة", attrs: 'data-open-employees="incomplete"', title: "فتح قائمة الموظفين الذين تنقص ملفاتهم بيانات أساسية",
+        sub: incomplete.length ? "ملفات موظفين غير مكتملة" : "كل الملفات مكتملة" })}
+    </div>` : failedPart("الموظفون");
+
+  const followUp = () => {
+    if (!employeesResult.ok) return "";
     return `
-    <div class="card overflow-auto">
-      <div class="flex items-center justify-between gap-3 mb-3">
-        <p class="section-title mb-0">أقرب التنبيهات</p>
-        ${alerts.length > ALERTS_SHOWN ? `<button type="button" id="dash-all-alerts" class="btn-secondary text-sm px-3 py-1">عرض الكل (${alerts.length})</button>` : ""}
-      </div>
-      <table class="w-full dashboard-table">
+    <section class="card dash-panel dash-follow">
+      <header class="dash-panel-head">
+        <h3>وثائق تحتاج إلى متابعة</h3>
+        ${alerts.length ? `<button type="button" id="dash-all-alerts" class="dash-link">عرض جميع التنبيهات${alerts.length > ALERTS_SHOWN ? ` (${alerts.length})` : ""} ←</button>` : ""}
+      </header>
+      ${alerts.length ? `<div class="overflow-auto"><table class="w-full dashboard-table">
         <thead><tr>
           <th class="table-header">الموظف</th>
-          <th class="table-header">اسم المستمسك</th>
+          <th class="table-header">الوثيقة</th>
           <th class="table-header">تاريخ النفاذ</th>
-          <th class="table-header">المتبقي</th>
+          <th class="table-header">الحالة</th>
         </tr></thead>
         <tbody>${alertRows(alerts.slice(0, ALERTS_SHOWN), { showNumber: false })}</tbody>
-      </table>
-    </div>`;
+      </table></div>` : `<p class="dash-empty">لا توجد وثائق منتهية أو قريبة النفاذ.</p>`}
+    </section>`;
   };
 
   const recentDocs = () => {
@@ -142,43 +154,33 @@ export async function renderDashboard(container, user, ctx) {
       const outgoing = d.archiveTab === "outgoing";
       // Incoming: who sent it (title). Outgoing: who it went to (doc_number); the sender is this unit.
       const party = outgoing ? d.doc_number : d.title;
+      const count = d.attachment_paths?.length ?? 0;
       return `
-        <tr class="table-row dashboard-doc-row" data-archive-tab="${d.archiveTab}" data-doc-id="${d.id}" tabindex="0" title="${rowTitle}">
-          <td class="table-cell"><span class="dash-kind ${outgoing ? "is-out" : "is-in"}">${outgoing ? "صادر" : "وارد"}</span></td>
-          <td class="table-cell font-medium text-gray-100"><span class="text-gray-500 text-xs">${outgoing ? "إلى:" : "من:"}</span> ${escHtml(party || "—")}</td>
-          <td class="table-cell">${escHtml(d.issuer || "—")}</td>
-          <td class="table-cell doc-cell-date">${formatDate(d.issue_date)}</td>
-          <td class="table-cell">
-            <button type="button" class="dashboard-doc-attachments"
-              data-archive-tab="${d.archiveTab}" data-doc-id="${d.id}"
-              title="${clipTitle}" aria-label="${clipTitle}"
-              style="border:none;background:transparent;cursor:pointer;padding:2px">
-              <span class="badge ${d.attachment_paths?.length ? "badge-green" : "badge-gray"} doc-clip-badge">
-                <svg aria-hidden="true" class="doc-clip-icon" viewBox="0 0 24 24"><path d="m20.5 11.5-8.2 8.2a5 5 0 0 1-7.1-7.1l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.4 8.4a1.7 1.7 0 0 1-2.4-2.4l7.7-7.7"/></svg>
-                <span dir="ltr">${d.attachment_paths?.length ?? 0}</span>
-              </span>
-            </button>
-          </td>
-        </tr>`;
-    }).join("") || `<tr><td colspan="5" class="table-cell text-center text-gray-500">لا توجد وثائق في الأرشيف بعد</td></tr>`;
+        <li class="dashboard-doc-row dash-doc" data-archive-tab="${d.archiveTab}" data-doc-id="${d.id}" tabindex="0" title="${rowTitle}">
+          <span class="dash-doc-icon">${icon("file")}</span>
+          <span class="dash-doc-text">
+            <span class="dash-doc-title"><span class="dash-kind ${outgoing ? "is-out" : "is-in"}">${outgoing ? "صادر" : "وارد"}</span> ${escHtml(party || "—")}</span>
+            <span class="dash-doc-sub">${escHtml(d.issuer || "—")}</span>
+          </span>
+          <span class="dash-doc-end">
+            <span class="dash-doc-date">${formatDate(d.issue_date)}</span>
+            <button type="button" class="dashboard-doc-attachments dash-clip ${count ? "" : "is-none"}" data-archive-tab="${d.archiveTab}" data-doc-id="${d.id}"
+              title="${clipTitle}" aria-label="${clipTitle}">${icon("clip")}<span dir="ltr">${count}</span></button>
+          </span>
+        </li>`;
+    }).join("");
     return `
-    <div class="card overflow-auto">
-      <div class="flex items-center justify-between gap-3 mb-3">
-        <p class="section-title mb-0">آخر الوثائق</p>
-        <button type="button" id="dash-open-archive" class="btn-secondary text-sm px-3 py-1">فتح الأرشيف</button>
-      </div>
-      <table class="w-full dashboard-table">
-        <thead><tr>
-          <th class="table-header" style="width:1%">النوع</th>
-          <th class="table-header">من / إلى</th>
-          <th class="table-header">الموضوع</th>
-          <th class="table-header">تاريخ الإصدار</th>
-          <th class="table-header" style="width:1%">المرفقات</th>
-        </tr></thead>
-        <tbody>${rows}</tbody>
-      </table>
-    </div>`;
+    <section class="card dash-panel dash-recent">
+      <header class="dash-panel-head"><h3>آخر الوثائق</h3></header>
+      ${rows ? `<ul class="dash-docs">${rows}</ul>` : `<p class="dash-empty">لا توجد وثائق في الأرشيف بعد.</p>`}
+    </section>`;
   };
+
+  const body = () => `${cards()}
+    <div class="dash-grid">
+      ${followUp() || ""}
+      <div class="dash-side">${actionsCard}${recentDocs()}</div>
+    </div>`;
 
   container.innerHTML = `<div class="space-y-4">
     ${exportReminder ? `<div class="settings-storage-warning text-sm" role="status" style="display:flex;align-items:center;justify-content:space-between;gap:12px">
@@ -186,7 +188,7 @@ export async function renderDashboard(container, user, ctx) {
         احفظ نسخة على فلاش أو قرص خارجي لتحمي البيانات إذا تعطّل الجهاز.</span>
       <button type="button" id="btn-export-reminder" class="btn-primary whitespace-nowrap">تصدير نسخة كاملة…</button>
     </div>` : ""}
-    ${isEmpty ? startCard() : `${cards()}${nearestAlerts()}${recentDocs()}`}
+    ${isEmpty ? startCard() : body()}
   </div>`;
 
   const on = (selector, handler) => container.querySelector(selector)?.addEventListener("click", handler);
@@ -196,7 +198,9 @@ export async function renderDashboard(container, user, ctx) {
   on("#dash-start-company", () => ctx.navigateTo("settings", { tab: "company" }));
   on("#dash-add-document", () => ctx.navigateTo("documents", { archiveTab: "general", addDoc: true }));
   on("#dash-open-archive", () => ctx.navigateTo("documents"));
-  on("#stat-document-alerts", () => ctx.navigateTo("documentAlerts", { alertFilter: "all" }));
+  container.querySelectorAll("[data-alert-filter]").forEach(card => card.addEventListener("click", () => {
+    ctx.navigateTo("documentAlerts", { alertFilter: card.dataset.alertFilter });
+  }));
   on("#dash-all-alerts", () => ctx.navigateTo("documentAlerts", { alertFilter: "all" }));
   container.querySelectorAll("[data-open-employees]").forEach(card => card.addEventListener("click", () => {
     ctx.navigateTo("employees", { statusFilter: card.dataset.openEmployees });
