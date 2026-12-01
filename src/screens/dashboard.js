@@ -1,7 +1,7 @@
 /**
  * dashboard.js — «الرئيسية»
  * Four cards (active employees, expired documents, documents expiring soon, missing data),
- * then «وثائق تحتاج إلى متابعة» beside «إجراءات سريعة» and «آخر الوثائق». Each part loads
+ * then «مستمسكات تحتاج إلى متابعة» beside «إجراءات سريعة» and «آخر الوثائق». Each part loads
  * on its own, so one failing call does not hide the others.
  */
 import { api }        from "../api.js";
@@ -114,9 +114,9 @@ export async function renderDashboard(container, user, ctx) {
     <div class="dash-stats">
       ${stat({ tone: "info", ico: "users", value: active.length, label: "الموظفون النشطون", attrs: 'data-open-employees="active"', title: "فتح قائمة الموظفين النشطين",
         sub: inactiveCount ? `و${arCount(inactiveCount, { sing: "موظف غير نشط", one: "موظف واحد غير نشط", two: "موظفان غير نشطين", few: "موظفين غير نشطين", many: "موظفًا غير نشط" })}` : "لا يوجد موظفون غير نشطين" })}
-      ${stat({ id: "stat-document-alerts", tone: expiredCount ? "bad" : "calm", ico: "alert", value: expiredCount, label: "وثائق منتهية", attrs: 'data-alert-filter="expired"', title: "فتح المستمسكات المنتهية",
-        sub: expiredCount ? "تحتاج إلى تجديد" : "لا توجد وثائق منتهية" })}
-      ${stat({ tone: soonCount ? "warn" : "calm", ico: "clock", value: soonCount, label: "قريبة النفاذ", attrs: 'data-alert-filter="soon"', title: "فتح المستمسكات القريبة من النفاذ",
+      ${stat({ id: "stat-document-alerts", tone: expiredCount ? "bad" : "calm", ico: "alert", value: expiredCount, label: "مستمسكات منتهية", attrs: 'data-alert-filter="expired"', title: "فتح المستمسكات المنتهية",
+        sub: expiredCount ? "تحتاج إلى تجديد" : "لا توجد مستمسكات منتهية" })}
+      ${stat({ tone: soonCount ? "warn" : "calm", ico: "clock", value: soonCount, label: "مستمسكات قريبة النفاذ", attrs: 'data-alert-filter="soon"', title: "فتح المستمسكات القريبة من النفاذ",
         sub: soonCount ? (familyCount ? `منها ${familyCount} لأفراد الأسرة` : "خلال مدة التنبيه المحددة") : "لا يوجد ما ينتهي قريبًا" })}
       ${stat({ tone: incomplete.length ? "missing" : "calm", ico: "file", value: incomplete.length, label: "بيانات ناقصة", attrs: 'data-open-employees="incomplete"', title: "فتح قائمة الموظفين الذين تنقص ملفاتهم بيانات أساسية",
         sub: incomplete.length ? "ملفات موظفين غير مكتملة" : "كل الملفات مكتملة" })}
@@ -127,18 +127,18 @@ export async function renderDashboard(container, user, ctx) {
     return `
     <section class="card dash-panel dash-follow">
       <header class="dash-panel-head">
-        <h3>وثائق تحتاج إلى متابعة</h3>
+        <h3>مستمسكات تحتاج إلى متابعة</h3>
         ${alerts.length ? `<button type="button" id="dash-all-alerts" class="dash-link">عرض جميع التنبيهات${alerts.length > ALERTS_SHOWN ? ` (${alerts.length})` : ""} ←</button>` : ""}
       </header>
       ${alerts.length ? `<div class="overflow-auto"><table class="w-full dashboard-table">
         <thead><tr>
           <th class="table-header">الموظف</th>
-          <th class="table-header">الوثيقة</th>
+          <th class="table-header">المستمسك</th>
           <th class="table-header">تاريخ النفاذ</th>
           <th class="table-header">الحالة</th>
         </tr></thead>
         <tbody>${alertRows(alerts.slice(0, ALERTS_SHOWN), { showNumber: false })}</tbody>
-      </table></div>` : `<p class="dash-empty">لا توجد وثائق منتهية أو قريبة النفاذ.</p>`}
+      </table></div>` : `<p class="dash-empty">لا توجد مستمسكات منتهية أو قريبة النفاذ.</p>`}
     </section>`;
   };
 
