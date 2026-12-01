@@ -1666,11 +1666,3 @@ html[data-ui-scale] #app-shell { height: calc(100vh / var(--ui-scale)); }
 .emp-is-missing>p:first-child::after,.emp-part-missing>p:first-child>span:first-child::after{color:var(--missing)}
 .emp-is-missing .input-field,.name-part.is-missing{border-color:color-mix(in srgb,var(--missing) 75%,transparent)!important}
 .badge-ok{background:var(--ui-ok-bg);color:var(--ui-ok)}
-/* «إجراءات سريعة»: folded to its title until clicked. */
-.dash-fold{width:100%;background:transparent;border:0;cursor:pointer;font:inherit;text-align:start}
-.dash-actions-card:not(.is-open) .dash-fold{border-bottom-color:transparent}
-.dash-fold:hover h3{color:var(--gold-text)}
-.dash-fold:focus-visible{outline:2px solid var(--gold);outline-offset:-2px;border-radius:14px}
-.dash-fold-chev{width:18px;height:18px;color:var(--ui-text-muted);transition:transform .15s}
-.dash-actions-card.is-open .dash-fold-chev{transform:rotate(180deg)}
-.dash-actions[hidden]{display:none}

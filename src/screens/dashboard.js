@@ -12,7 +12,6 @@ import { can } from "../permissions.js";
 
 const ALERTS_SHOWN = 6;
 const DOCS_SHOWN = 4;
-const ACTIONS_OPEN_KEY = "cnsarch.dashActionsOpen";
 
 const ICONS = {
   users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.6 3.3-5.5 6.5-5.5s5.9 1.9 6.5 5.5"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14.8c2 .6 3.2 2.4 3.5 5.2"/>',
@@ -83,14 +82,9 @@ export async function renderDashboard(container, user, ctx) {
     canAddEmployee && `<button type="button" id="dash-add-employee" class="btn-secondary dash-action">${icon("users")}إضافة موظف</button>`,
     `<button type="button" id="dash-open-archive" class="btn-secondary dash-action">${icon("folder")}فتح أرشيف الوثائق</button>`,
   ].filter(Boolean).join("");
-  // Folded by default so the summary stays in view; a click opens it, and the choice is kept per machine.
-  const actionsOpen = (() => { try { return localStorage.getItem(ACTIONS_OPEN_KEY) === "1"; } catch { return false; } })();
-  const actionsCard = `<section class="card dash-panel dash-actions-card${actionsOpen ? " is-open" : ""}">
-      <button type="button" id="dash-actions-toggle" class="dash-panel-head dash-fold" aria-expanded="${actionsOpen}" aria-controls="dash-actions-body">
-        <h3>إجراءات سريعة</h3>
-        <svg class="dash-ico dash-fold-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
-      </button>
-      <div id="dash-actions-body" class="dash-actions" ${actionsOpen ? "" : "hidden"}>${quickActions}</div>
+  const actionsCard = `<section class="card dash-panel" aria-label="إجراءات سريعة">
+      <header class="dash-panel-head"><h3>إجراءات سريعة</h3></header>
+      <div class="dash-actions">${quickActions}</div>
     </section>`;
 
   const startCard = () => `
@@ -198,14 +192,6 @@ export async function renderDashboard(container, user, ctx) {
   </div>`;
 
   const on = (selector, handler) => container.querySelector(selector)?.addEventListener("click", handler);
-  on("#dash-actions-toggle", () => {
-    const toggle = container.querySelector("#dash-actions-toggle");
-    const open = toggle.getAttribute("aria-expanded") !== "true";
-    toggle.setAttribute("aria-expanded", String(open));
-    container.querySelector("#dash-actions-body").hidden = !open;
-    toggle.closest(".dash-actions-card").classList.toggle("is-open", open);
-    try { localStorage.setItem(ACTIONS_OPEN_KEY, open ? "1" : "0"); } catch { /* storage unavailable */ }
-  });
   on("#btn-export-reminder", () => ctx.navigateTo("settings", { tab: "storage", sub: "manual", action: "export" }));
   on("#dash-add-employee", () => ctx.navigateTo("employees", { openAdd: true }));
   on("#dash-start-employee", () => ctx.navigateTo("employees", { openAdd: true }));
