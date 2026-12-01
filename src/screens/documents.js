@@ -676,7 +676,8 @@ export async function renderDocuments(container, user, ctx) {
   function attachmentLabel(doc, attachments, index) {
     const path = attachments[index];
     const ext = fileName(path).split(".").pop()?.toLowerCase() ?? "";
-    const given = doc?.attachment_names?.[path];
+    // A name that is only a generated code (a hash, «scan_…») says nothing; «الموضوع - العدد» does.
+    const given = [doc?.attachment_names?.[path]].find(name => name && !/^([0-9a-f_-]{12,}|scan|image|img|IMG)[\w-]*\.\w+$/i.test(name.replace(/^\d+_/, "")));
     if (given) return /\.[a-z0-9]{2,5}$/i.test(given) ? given : `${given}.${ext}`;
     const base = [doc?.issuer || doc?.title || "مرفق", doc?.doc_count].filter(Boolean).join(" - ");
     return `${base}${attachments.length > 1 ? ` (${index + 1})` : ""}.${ext}`;
@@ -894,8 +895,8 @@ export async function renderDocuments(container, user, ctx) {
         const name = value.trim();
         if (!name) return;
         const path = attachments[index];
-        await api.renameDocAttachment?.(isOutgoing() ? "outgoing" : "general", docId, path, name);
-        doc.attachment_names = { ...(doc.attachment_names ?? {}), [path]: name };
+        const saved = await api.renameDocAttachment(isOutgoing() ? "outgoing" : "general", docId, path, name);
+        doc.attachment_names = { ...(doc.attachment_names ?? {}), [path]: saved || name };
         showToast("تمت إعادة تسمية المرفق");
       }, "تعذرت إعادة تسمية المرفق");
       const moveAt = (index, direction) => runSafely(async () => {
@@ -1499,7 +1500,7 @@ export async function renderDocuments(container, user, ctx) {
       const touchedCount = requiredDocFields.filter(([selector]) => el.querySelector(selector).hasAttribute("aria-invalid")).length;
       hint.hidden = touchedCount === 0;
       hint.classList.toggle("is-error", touchedMissing);
-      hint.textContent = touchedCount ? `${touchedCount === 1 ? "حقل مطلوب واحد فارغ" : `${touchedCount} حقول مطلوبة فارغة`}، وهي مؤشرة باللون الأحمر` : "";
+      hint.textContent = touchedCount ? (touchedCount === 1 ? "حقل مطلوب واحد فارغ، وهو مؤشر باللون الأحمر" : `${touchedCount} حقول مطلوبة فارغة، وهي مؤشرة باللون الأحمر`) : "";
       saveButton.disabled = false;
     };
     const rememberSubject = async subject => {

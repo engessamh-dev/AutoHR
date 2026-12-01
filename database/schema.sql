@@ -241,6 +241,7 @@ CREATE TABLE IF NOT EXISTS general_doc_attachments (
   general_doc_id INTEGER NOT NULL REFERENCES general_docs(id) ON DELETE CASCADE,
   file_path      TEXT NOT NULL,
   sort_order     INTEGER NOT NULL DEFAULT 0,
+  label          TEXT,
   created_at     TEXT DEFAULT (datetime('now'))
 );
 
@@ -281,6 +282,7 @@ CREATE TABLE IF NOT EXISTS outgoing_doc_attachments (
   outgoing_doc_id INTEGER NOT NULL REFERENCES outgoing_docs(id) ON DELETE CASCADE,
   file_path       TEXT NOT NULL,
   sort_order      INTEGER NOT NULL DEFAULT 0,
+  label           TEXT,
   created_at      TEXT DEFAULT (datetime('now'))
 );
 

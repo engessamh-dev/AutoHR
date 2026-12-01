@@ -297,6 +297,9 @@ pub struct GeneralDoc {
     #[serde(default)]
     pub deleted_employee_names: Vec<String>,
     pub attachment_paths: Vec<String>,
+    /// A readable name per attachment: the one given with «إعادة تسمية», else the uploaded file's name.
+    #[serde(default)]
+    pub attachment_names: std::collections::BTreeMap<String, String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -1989,12 +1992,41 @@ fn validate_document_data(data: &GeneralDocData, outgoing: bool) -> AppResult<()
 }
 
 fn add_general_doc_attachments(conn: &Connection, doc: &mut GeneralDoc) -> AppResult<()> {
-    let mut stmt = conn.prepare(
-        "SELECT file_path FROM general_doc_attachments WHERE general_doc_id=?1 ORDER BY sort_order,id"
-    )?;
-    doc.attachment_paths = stmt.query_map(params![doc.id], |r| r.get(0))?
+    load_doc_attachments(conn, "general_doc_attachments", "general_doc_id", doc)
+}
+
+/// The document's attachments in order, with a readable name for each where one is known.
+fn load_doc_attachments(conn: &Connection, table: &str, key: &str, doc: &mut GeneralDoc) -> AppResult<()> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT a.file_path, COALESCE(NULLIF(TRIM(a.label),''), m.original_name)
+         FROM {table} a LEFT JOIN document_metadata m ON m.stored_path=a.file_path
+         WHERE a.{key}=?1 ORDER BY a.sort_order,a.id"))?;
+    let rows = stmt.query_map(params![doc.id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?)))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
+    doc.attachment_names = rows.iter().filter_map(|(path, name)| name.clone().map(|name| (path.clone(), name))).collect();
+    doc.attachment_paths = rows.into_iter().map(|(path, _)| path).collect();
     Ok(())
+}
+
+/// «إعادة تسمية» in the attachments panel: the name shown and used when downloading.
+/// The stored file keeps its own name.
+pub fn rename_doc_attachment(conn: &Connection, user: &str, archive: &str, doc_id: i64, relative_path: &str, name: &str) -> AppResult<String> {
+    assert_permission(conn, user, "documents.manage")?;
+    let (table, key, entity) = match archive {
+        "general" => ("general_doc_attachments", "general_doc_id", "general_doc"),
+        "outgoing" => ("outgoing_doc_attachments", "outgoing_doc_id", "outgoing_doc"),
+        _ => return Err(AppError::Validation("Invalid archive".into())),
+    };
+    let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
+    if name.is_empty() { return Err(AppError::Validation("اكتب اسمًا للمرفق".into())); }
+    if name.chars().count() > 120 { return Err(AppError::Validation("اسم المرفق طويل جدًا".into())); }
+    if name.chars().any(|c| matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') || c.is_control()) {
+        return Err(AppError::Validation("لا يمكن أن يحتوي اسم المرفق على الرموز / \\ : * ? \" < > |".into()));
+    }
+    conn.execute(&format!("UPDATE {table} SET label=?1 WHERE {key}=?2 AND file_path=?3"), params![name, doc_id, relative_path])?;
+    if conn.changes() == 0 { return Err(AppError::NotFound); }
+    log_activity(conn, user, "RENAME_DOC_ATTACHMENT", Some(entity), Some(doc_id), Some(&name), None);
+    Ok(name)
 }
 
 pub fn list_general_docs(conn: &Connection) -> AppResult<Vec<GeneralDoc>> {
@@ -2011,7 +2043,7 @@ pub fn list_general_docs(conn: &Connection) -> AppResult<Vec<GeneralDoc>> {
         hr_affects_promotion:r.get::<_, i64>(10)? == 1,hr_affects_allowance:r.get::<_, i64>(11)? == 1,
         hr_effect_months:r.get(12)?,hr_effect_days:r.get(13)?,
         notes:r.get(14)?,file_path:r.get(15)?,created_at:r.get(16)?,
-        employee_ids:Vec::new(),employee_names:Vec::new(),deleted_employee_names:Vec::new(),attachment_paths:Vec::new(),
+        employee_ids:Vec::new(),employee_names:Vec::new(),deleted_employee_names:Vec::new(),attachment_names:Default::default(),attachment_paths:Vec::new(),
     }))?.collect::<rusqlite::Result<_>>()?;
     for doc in &mut result {
         add_general_doc_employees(conn, &mut *doc)?;
@@ -2032,7 +2064,7 @@ fn get_general_doc(conn: &Connection, id: i64) -> AppResult<GeneralDoc> {
             hr_affects_promotion:r.get::<_, i64>(10)? == 1,hr_affects_allowance:r.get::<_, i64>(11)? == 1,
             hr_effect_months:r.get(12)?,hr_effect_days:r.get(13)?,
             notes:r.get(14)?,file_path:r.get(15)?,created_at:r.get(16)?,
-            employee_ids:Vec::new(),employee_names:Vec::new(),deleted_employee_names:Vec::new(),attachment_paths:Vec::new() }))
+            employee_ids:Vec::new(),employee_names:Vec::new(),deleted_employee_names:Vec::new(),attachment_names:Default::default(),attachment_paths:Vec::new() }))
         .map_err(|_| AppError::NotFound)?;
     add_general_doc_employees(conn, &mut doc)?;
     add_general_doc_attachments(conn, &mut doc)?;
@@ -2193,11 +2225,7 @@ fn add_outgoing_doc_details(conn: &Connection, doc: &mut GeneralDoc) -> AppResul
     doc.employee_names = linked.into_iter().map(|(_, name)| name).collect();
     doc.deleted_employee_names = deleted_employee_names(conn, "outgoing_doc_deleted_employees", "outgoing_doc_id", doc.id)?;
 
-    let mut attachment_stmt = conn.prepare(
-        "SELECT file_path FROM outgoing_doc_attachments WHERE outgoing_doc_id=?1 ORDER BY sort_order,id"
-    )?;
-    doc.attachment_paths = attachment_stmt.query_map(params![doc.id], |r| r.get(0))?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
+    load_doc_attachments(conn, "outgoing_doc_attachments", "outgoing_doc_id", doc)?;
     Ok(())
 }
 
@@ -2226,7 +2254,7 @@ pub fn list_outgoing_docs(conn: &Connection) -> AppResult<Vec<GeneralDoc>> {
         is_internal_memo:r.get(8)?,hr_effect_type:Some("none".into()),
         hr_affects_promotion:false,hr_affects_allowance:false,hr_effect_months:0,hr_effect_days:0,
         notes:r.get(9)?,file_path:None,created_at:r.get(10)?,
-        employee_ids:Vec::new(),employee_names:Vec::new(),deleted_employee_names:Vec::new(),attachment_paths:Vec::new(),
+        employee_ids:Vec::new(),employee_names:Vec::new(),deleted_employee_names:Vec::new(),attachment_names:Default::default(),attachment_paths:Vec::new(),
     }))?.collect::<rusqlite::Result<_>>()?;
     for doc in &mut result { add_outgoing_doc_details(conn, &mut *doc)?; }
     Ok(result)
@@ -2241,7 +2269,7 @@ fn get_outgoing_doc(conn: &Connection, id: i64) -> AppResult<GeneralDoc> {
             is_internal_memo:r.get(8)?,hr_effect_type:Some("none".into()),
             hr_affects_promotion:false,hr_affects_allowance:false,hr_effect_months:0,hr_effect_days:0,
             notes:r.get(9)?,file_path:None,created_at:r.get(10)?,
-            employee_ids:Vec::new(),employee_names:Vec::new(),deleted_employee_names:Vec::new(),attachment_paths:Vec::new(),
+            employee_ids:Vec::new(),employee_names:Vec::new(),deleted_employee_names:Vec::new(),attachment_names:Default::default(),attachment_paths:Vec::new(),
         })
     ).map_err(|_| AppError::NotFound)?;
     add_outgoing_doc_details(conn, &mut doc)?;
@@ -4861,6 +4889,24 @@ mod document_kind_tests {
         let mut hidden_used = kind("تعميم", None);
         hidden_used.hidden = true;
         set_document_kinds(&conn, "kindadmin", &[kind("كتاب رسمي", None), hidden_used]).unwrap();
+    }
+
+    #[test]
+    fn attachments_show_their_original_or_given_name() {
+        let conn = setup();
+        let id = create_general_doc(&conn, &doc(None, vec![]), "kindadmin").unwrap().id;
+        conn.execute("INSERT INTO general_doc_attachments(general_doc_id,file_path,sort_order) VALUES(?1,'Files/GeneralDocs/1/abc.pdf',1)", params![id]).unwrap();
+        conn.execute("INSERT INTO general_doc_attachments(general_doc_id,file_path,sort_order) VALUES(?1,'Files/GeneralDocs/1/def.jpg',2)", params![id]).unwrap();
+        conn.execute("INSERT INTO document_metadata(stored_path,original_name,mime_type,size_bytes) VALUES('Files/GeneralDocs/1/abc.pdf','كتاب الترفيع.pdf','application/pdf',10)", []).unwrap();
+        let before = get_general_doc(&conn, id).unwrap();
+        assert_eq!(before.attachment_names.get("Files/GeneralDocs/1/abc.pdf").map(String::as_str), Some("كتاب الترفيع.pdf"));
+        assert!(!before.attachment_names.contains_key("Files/GeneralDocs/1/def.jpg"));
+        assert_eq!(rename_doc_attachment(&conn, "kindadmin", "general", id, "Files/GeneralDocs/1/def.jpg", "  صفحة   التوقيع ").unwrap(), "صفحة التوقيع");
+        let after = get_general_doc(&conn, id).unwrap();
+        assert_eq!(after.attachment_names.get("Files/GeneralDocs/1/def.jpg").map(String::as_str), Some("صفحة التوقيع"));
+        assert!(rename_doc_attachment(&conn, "kindadmin", "general", id, "Files/GeneralDocs/1/def.jpg", "a/b").is_err());
+        assert!(rename_doc_attachment(&conn, "kindadmin", "general", id, "Files/GeneralDocs/1/none.jpg", "x").is_err());
+        assert!(rename_doc_attachment(&conn, "kindadmin", "other", id, "Files/GeneralDocs/1/def.jpg", "x").is_err());
     }
 
     #[test]

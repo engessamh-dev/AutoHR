@@ -109,18 +109,23 @@ test("employee documents tab shows «ينتهي خلال» from the saved remind
   await expect(page.getByText(/ينتهي خلال 45/).first()).toBeVisible();
 });
 
-test("employee list «المستمسكات» column: plain labels, count only above one, names and dates on hover", async ({ page }) => {
+test("employee list «حالة الوثائق» column: short chips, the rest counted, names and dates in a hover card", async ({ page }) => {
   await page.evaluate(({ expired, soon1, soon2 }) => {
     window.employeePatch = { civil_id_expiry_date: expired, passport_expiry_date: soon1, airport_badge_expiry: soon2 };
   }, { expired: inDays(-3), soon1: inDays(20), soon2: inDays(10) });
   await page.evaluate(() => window.renderActual("employees"));
-  const cell = page.locator('.table-row[data-id="1"] .emp-doc-cell');
-  await expect(cell.locator(".emp-doc-tag.bad")).toHaveText("منتهي");
-  await expect(cell.locator(".emp-doc-tag.warn")).toHaveText("2 ينتهي قريبًا");
-  const title = await cell.getAttribute("title");
-  expect(title.split("\n")).toHaveLength(3);
-  expect(title).toMatch(/منتهي في/);
-  expect(title).toMatch(/ينتهي في/);
+  const cell = page.locator('.table-row[data-id="1"] .emp-st');
+  // Expired first, then the soonest; anything beyond two chips is a «+n».
+  await expect(cell.locator(".emp-st-chip.bad")).toHaveText("الهوية");
+  await expect(cell.locator(".emp-st-chip.warn")).toHaveText("باج المطار");
+  await expect(cell.locator(".emp-st-more")).toHaveText("+1");
+  await expect(cell).toHaveAttribute("aria-label", "وثيقة واحدة منتهية، وثيقتان قريبة من الانتهاء");
+  await cell.hover();
+  const card = page.locator("#emp-st-card");
+  await expect(card).toBeVisible();
+  await expect(card).toContainText("البطاقة الوطنية");
+  await expect(card).toContainText("انتهت منذ 3 أيام");
+  await expect(card).toContainText("جواز السفر");
   // Nothing in the column is cut off.
   const clipped = await cell.evaluate(el => el.scrollWidth > el.parentElement.clientWidth);
   expect(clipped).toBe(false);

@@ -54,7 +54,9 @@ test("attachment viewer steps between the attachments of the tab", async ({ page
 
 test("archive preview of an image has zoom and rotate", async ({ page }) => {
   await page.evaluate(() => window.renderActual("general"));
-  await page.locator(".att-act-preview").first().click();
+  // The panel (opened by the harness) shows the selected attachment beside the list; a double click opens it full size.
+  await expect(page.locator(".att-row.is-selected")).toHaveCount(1);
+  await page.locator(".att-row").first().dblclick();
   await expect(page.locator("#document-preview-tools .zv-zoom-in")).toBeVisible();
   await page.locator("#document-preview-tools .zv-rotate-right").click();
   await expect(page.locator("#document-preview-body .zv-img")).toHaveAttribute("style", /rotate\(90deg\)/);
@@ -68,8 +70,8 @@ test("empty archive offers «إضافة أول وثيقة», and the new form de
   await first.click();
   const today = await page.evaluate(() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; });
   await expect(page.locator("#d-date")).toHaveValue(today);
-  // Two columns on a wide window: the issuer and the subject sit side by side.
-  const [a, b] = await Promise.all(["#d-title", "#d-issuer"].map(s => page.locator(s).boundingBox()));
+  // Two columns on a wide window: the sender and the number sit side by side.
+  const [a, b] = await Promise.all(["#d-title", "#d-number"].map(s => page.locator(s).boundingBox()));
   expect(Math.abs(a.y - b.y)).toBeLessThan(4);
   await page.locator("#d-manage-attachments").click();
   await expect(page.locator(".doc-pending-item")).toHaveCount(1);
@@ -202,23 +204,28 @@ test("archive list hides the row delete button without «documents.delete»", as
   await expect(page.locator(".doc-row-delete")).toHaveCount(0);
 });
 
-test("document form will not save until the issuer, subject, number and date are filled", async ({ page }) => {
+test("document form will not save until the sender, subject, number and date are filled", async ({ page }) => {
   await page.evaluate(() => { window.docs = []; window.plainArchive = true; });
   await page.evaluate(() => window.renderActual("general"));
   await page.getByRole("button", { name: "+ إضافة أول وثيقة" }).click();
   const save = page.locator("#btn-save-doc");
   const hint = page.locator("#d-required-hint");
-  await expect(save).toBeDisabled();
-  await expect(hint).toHaveText("لحفظ الوثيقة أكمل: الجهة المصدرة للوثيقة، الموضوع، العدد");
+  // «حفظ الوثيقة» stays clickable; the note is quiet until something is left empty.
+  await expect(save).toBeEnabled();
+  await expect(hint).toBeHidden();
+  await save.click();
+  // Each empty required field turns red with «هذا الحقل مطلوب» under it.
+  await expect(page.locator("#d-title")).toHaveAttribute("aria-invalid", "");
+  await expect(page.locator('[data-error-for="d-title"]')).toHaveText("هذا الحقل مطلوب");
+  await expect(page.locator('[data-error-for="d-issuer"]')).toBeVisible();
+  await expect(page.locator('[data-error-for="d-count"]')).toBeVisible();
+  await expect(page.locator('[data-error-for="d-date"]')).toBeHidden();
+  await expect(hint).toHaveText("3 حقول مطلوبة فارغة، وهي مؤشرة باللون الأحمر");
   await page.locator("#d-title").fill("مركز الوزارة");
   await page.locator("#d-issuer").fill("أمر إداري");
-  await expect(hint).toHaveText("لحفظ الوثيقة أكمل: العدد");
+  await expect(page.locator('[data-error-for="d-title"]')).toBeHidden();
+  await expect(hint).toHaveText("حقل مطلوب واحد فارغ، وهو مؤشر باللون الأحمر");
   await page.locator("#d-count").fill("230/547");
-  await page.locator("#d-date").fill("");
-  await expect(hint).toHaveText("لحفظ الوثيقة أكمل: تاريخ الإصدار");
-  await expect(save).toBeDisabled();
-  await page.locator("#d-date").fill("2026-11-25");
-  await expect(save).toBeEnabled();
   await expect(hint).toBeHidden();
   expect(await page.evaluate(() => window.calls.some(c => c.command === "cmd_create_general_doc"))).toBe(false);
 });
@@ -232,15 +239,15 @@ test("missing employee data: counted in the list, the header and the tab, outlin
   });
   await page.evaluate(() => window.renderActual("employees"));
   // Phone and education are missing; email is optional.
-  await expect(page.locator('.table-row[data-id="1"] .emp-missing-badge')).toHaveText("نقص 2");
-  await expect(page.locator('.table-row[data-id="1"] .emp-missing-badge')).toHaveAttribute("title", "بيانات ناقصة: رقم الهاتف، التحصيل الدراسي");
+  await expect(page.locator('.table-row[data-id="1"] .emp-missing-badge')).toHaveText("بيانات ناقصة2");
+  await expect(page.locator('.table-row[data-id="1"] .emp-missing-badge')).toHaveAttribute("title", "حقول غير مكتملة في ملف الموظف: رقم الهاتف، التحصيل الدراسي");
   await page.locator('.table-row[data-id="1"]').click();
-  await expect(page.locator("#emp-panel-missing .emp-missing-badge")).toHaveText("نقص 2");
+  await expect(page.locator("#emp-panel-missing .emp-missing-badge")).toHaveText("بيانات ناقصة2");
   await expect(page.locator('.emp-tab-count[data-count-for="basic"]')).toHaveText("نقص 2");
   await expect(page.locator("#f-phone").locator("xpath=..")).toHaveClass(/emp-is-missing/);
   await expect(page.locator("#f-email").locator("xpath=..")).not.toHaveClass(/emp-is-missing/);
   await page.fill("#f-phone", "07700000000");
-  await expect(page.locator("#emp-panel-missing .emp-missing-badge")).toHaveText("نقص 1");
+  await expect(page.locator("#emp-panel-missing .emp-missing-badge")).toHaveText("بيانات ناقصة1");
   await expect(page.locator("#f-phone").locator("xpath=..")).not.toHaveClass(/emp-is-missing/);
   // Still counted from another tab.
   await page.locator('.tab-btn[data-tab="documents"]').click();
@@ -258,8 +265,8 @@ test("missing employee data: each empty part of a split name, and the parents' b
   });
   await page.evaluate(() => window.renderActual("employees"));
   const badge = page.locator('.table-row[data-id="1"] .emp-missing-badge');
-  await expect(badge).toHaveText("نقص 6");
-  await expect(badge).toHaveAttribute("title", "بيانات ناقصة: اسم الأم: الجد، اسم الأم: اللقب، تاريخ ولادة الأب، محل ولادة الأب، تاريخ ولادة الأم، محل ولادة الأم");
+  await expect(badge).toHaveText("بيانات ناقصة6");
+  await expect(badge).toHaveAttribute("title", "حقول غير مكتملة في ملف الموظف: اسم الأم: الجد، اسم الأم: اللقب، تاريخ ولادة الأب، محل ولادة الأب، تاريخ ولادة الأم، محل ولادة الأم");
   await page.locator('.table-row[data-id="1"]').click();
   await expect(page.locator('.emp-tab-count[data-count-for="basic"]')).toHaveText("نقص 6");
   const mother = page.locator('.name-fields[data-name-key="mother_name"]');

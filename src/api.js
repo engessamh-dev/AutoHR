@@ -98,6 +98,7 @@ export const api = {
   listOutgoingDocs: () => invoke("cmd_list_outgoing_docs"),
   getDocumentKinds: () => invoke("cmd_get_document_kinds"),
   setDocumentKinds: (kinds) => invoke("cmd_set_document_kinds", { kinds }),
+  renameDocAttachment: (archive, docId, relativePath, name) => invoke("cmd_rename_doc_attachment", { archive, docId, relativePath, name }),
   createOutgoingDoc: (data) => invoke("cmd_create_outgoing_doc", { data }),
   updateOutgoingDoc: (id, data) => invoke("cmd_update_outgoing_doc", { id, data }),
   deleteOutgoingDoc: (id) => invoke("cmd_delete_outgoing_doc", { id }),

@@ -927,6 +927,10 @@ fn migrate(conn: &Connection) -> SqlResult<()> {
         if !columns.iter().any(|column| column == "sort_order") {
             conn.execute(&format!("ALTER TABLE {table} ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0"), [])?;
         }
+        // The name given with «إعادة تسمية» in the attachments panel.
+        if !columns.iter().any(|column| column == "label") {
+            conn.execute(&format!("ALTER TABLE {table} ADD COLUMN label TEXT"), [])?;
+        }
         conn.execute(&format!("UPDATE {table} SET sort_order=id WHERE sort_order=0"), [])?;
     }
     for table in ["general_docs", "outgoing_docs"] {
