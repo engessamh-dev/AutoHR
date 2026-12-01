@@ -1391,7 +1391,7 @@ async fn cmd_restore_backup(window: Window, state: State<'_, DbState>, sess: Sta
 /// employees and columns, which file): the report carries personal data.
 #[tauri::command] fn cmd_save_report_xlsx(state: State<DbState>, sess: State<SessionState>, destination_path: String, headers: Vec<String>, rows: Vec<Vec<String>>, date_columns: Option<Vec<usize>>) -> Result<(), AppError> {
     let conn = state.conn()?;
-    let user = authorize(&conn, &sess, "employees.view")?;
+    let user = authorize(&conn, &sess, "reports.export")?;
     let workbook = build_report_xlsx(&headers, &rows, &date_columns.unwrap_or_default())?;
     std::fs::write(&destination_path, workbook).map_err(|e| AppError::Other(e.to_string()))?;
     log_activity(&conn, &user, "EXPORT_REPORT", Some("report"), None, file_name_of(&destination_path).as_deref(),
@@ -1402,7 +1402,7 @@ async fn cmd_restore_backup(window: Window, state: State<'_, DbState>, sess: Sta
 /// Saves the employees report as a Word file, and records it.
 #[tauri::command] fn cmd_save_report_docx(state: State<DbState>, sess: State<SessionState>, destination_path: String, headers: Vec<String>, rows: Vec<Vec<String>>) -> Result<(), AppError> {
     let conn = state.conn()?;
-    let user = authorize(&conn, &sess, "employees.view")?;
+    let user = authorize(&conn, &sess, "reports.export")?;
     let document = build_report_docx(&headers, &rows)?;
     std::fs::write(&destination_path, document).map_err(|e| AppError::Other(e.to_string()))?;
     log_activity(&conn, &user, "EXPORT_REPORT_WORD", Some("report"), None, file_name_of(&destination_path).as_deref(),
@@ -1434,7 +1434,7 @@ fn file_name_of(path: &str) -> Option<String> {
 /// Printing (or saving as PDF) the employees report happens in the window; it is recorded here.
 #[tauri::command] fn cmd_audit_report_print(state: State<DbState>, sess: State<SessionState>, employee_count: usize, headers: Vec<String>) -> Result<(), AppError> {
     let conn = state.conn()?;
-    let user = authorize(&conn, &sess, "employees.view")?;
+    let user = authorize(&conn, &sess, "reports.export")?;
     log_activity(&conn, &user, "PRINT_REPORT", Some("report"), None, None, Some(&report_log_details(employee_count, &headers)));
     Ok(())
 }

@@ -1156,6 +1156,7 @@ html[data-ui-scale] #app-shell { height: calc(100vh / var(--ui-scale)); }
 .role-badge.is-system_admin{color:var(--ui-info);background:var(--ui-info-bg);border-color:var(--ui-info-line)}
 .role-badge.is-archive_officer{color:var(--ui-ok);background:var(--ui-ok-bg);border-color:var(--ui-ok-line)}
 .role-badge.is-viewer,.role-badge.is-archive_admin{color:var(--ui-text-muted);background:color-mix(in srgb,var(--ui-sunken) 60%,transparent);border-color:var(--ui-line)}
+.view-only-note{display:inline-flex;align-items:center;gap:6px;padding:4px 12px;border-radius:999px;font-size:12px;font-weight:600;color:var(--ui-text-muted);border:1px dashed var(--ui-line)}
 .role-cards{display:grid;gap:8px}
 .role-card{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1px solid var(--ui-line);border-radius:10px;cursor:pointer;background:color-mix(in srgb,var(--ui-sunken) 45%,transparent);transition:border-color .15s,background .15s}
 .role-card:hover{border-color:var(--ui-accent)}

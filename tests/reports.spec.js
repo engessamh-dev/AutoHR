@@ -201,3 +201,22 @@ test("Word export sends the same table the print shows, with an Arabic file name
   expect(saved.headers.length).toBe(2);
   expect(saved.rows[0]).toContain("07700000000");
 });
+
+test("without «طباعة التقارير وتصديرها» the report is view only: no print, Word or Excel", async ({ page }) => {
+  await page.goto("/tests/scanner-harness.html");
+  await page.waitForFunction(() => window.ready);
+  await page.evaluate(employees => {
+    window.permissionsOverride = ["dashboard.view", "employees.view", "documents.view"];
+    const original = window.__TAURI_INTERNALS__.invoke;
+    window.__TAURI_INTERNALS__.invoke = async (command, args) => {
+      if (command === "cmd_list_employees") return employees;
+      if (command === "cmd_get_company_config") return { company_name: "الشركة", department_name: "قسم", division_name: "" };
+      if (command === "cmd_get_document_alert_rules") return null;
+      return original(command, args);
+    };
+  }, [person(1)]);
+  await page.evaluate(() => window.renderActual("reports"));
+  await expect(page.locator("#report-table table")).toBeVisible();
+  await expect(page.locator("#report-print, #report-word, #report-excel")).toHaveCount(0);
+  await expect(page.locator(".view-only-note")).toHaveText("معاينة فقط");
+});
