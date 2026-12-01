@@ -1480,7 +1480,11 @@ html[data-ui-scale] #app-shell { height: calc(100vh / var(--ui-scale)); }
 .emp-st-date{font-weight:400;color:var(--ui-text-faint);font-variant-numeric:tabular-nums}
 .emp-st-foot{font-size:10px;color:var(--ui-text-faint);border-top:1px solid var(--ui-line);padding-top:6px}
 .emp-missing-badge b{margin-inline-start:5px;font-weight:800}
-.emp-missing-badge.is-inline{background:transparent;border:1px dashed var(--ui-line-strong);color:var(--ui-text-muted)}
+/* «بيانات ناقصة» in the list: soft violet, apart from the red and amber of expiring documents. */
+.emp-missing-badge.is-inline{--miss:#c4b5fd;display:inline-flex;align-items:center;gap:5px;padding:1px 3px;padding-inline-start:8px;background:rgba(167,139,250,.14);border:1px solid rgba(167,139,250,.38);color:var(--miss)}
+.emp-missing-badge.is-inline b{margin:0;min-width:17px;height:17px;padding:0 4px;display:inline-grid;place-items:center;border-radius:999px;background:#8b5cf6;color:#fff;font-size:10px;line-height:1}
+:root[data-theme="light"] .emp-missing-badge.is-inline{--miss:#6d28d9;background:#f5f3ff;border-color:#ddd6fe}
+:root[data-theme="light"] .emp-missing-badge.is-inline b{background:#7c3aed}
 
 /* Attachments: a large panel, the list beside a live preview, in the app's own colours */
 .att-dialog.att-split{width:min(1120px,100%);height:min(760px,calc(100vh - 40px));max-height:none;background:var(--card-bg);border-color:var(--ui-line-strong);backdrop-filter:blur(14px)}
