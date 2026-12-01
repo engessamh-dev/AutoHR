@@ -1,5 +1,5 @@
 /**
- * doc-kinds.js — «نوع الوثيقة» list, managed in الإعدادات › أرشيف الوثائق.
+ * doc-kinds.js — «نوع الوثيقة» list, managed from the document form itself.
  * Each kind: { name, color, hidden }. A hidden kind stays on the documents that have it
  * but is no longer offered for new ones. Older documents only had the «مذكرة داخلية»
  * tick, so they read as that kind or the first kind.

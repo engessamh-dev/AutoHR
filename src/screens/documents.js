@@ -1472,96 +1472,184 @@ export async function renderDocuments(container, user, ctx) {
     updateRequiredState();
 
     // «نوع الوثيقة»: buttons for up to KIND_BUTTONS_MAX kinds, otherwise one button that opens a
-    // list with a search box. A new kind can be added right here; it is saved to the shared list
-    // (الإعدادات › أرشيف الوثائق) and chosen for this document.
+    // list with a search box. Kinds are managed right here: «+ نوع جديد», and a right click on a
+    // kind (or ⋯ in the list) to edit, hide or delete it. The list is shared by all documents.
     const kindInput = el.querySelector("#d-kind");
     const kindControl = el.querySelector("#d-kind-control");
-    let kindPopover = false;
-    let kindMenuOpen = false;
-    let kindDraftName = "";
-    let kindDraftColor = null;
+    // ui: null | { mode: "menu", name, x, y } | { mode: "new" | "edit", name } | { mode: "list" }
+    let ui = null;
+    let draftName = "";
+    let draftColor = null;
+    const allDocs = () => [...generalDocs, ...outgoingDocs];
+    const usedBy = name => allDocs().filter(item => docKind(item) === name).length;
+    const kindByName = name => docKinds.find(kind => kind.name === name);
     const freeColor = () => (KIND_COLORS.find(color => !docKinds.some(kind => kind.color === color.id)) ?? KIND_COLORS[7]).id;
-    const chooseKind = name => { kindInput.value = name; formDirty = true; };
-    const addKind = async (name, color) => {
-      name = name.trim();
-      if (!name) { showToast("اكتب اسم النوع", "warn"); return false; }
-      const existing = docKinds.find(kind => kind.name === name);
-      if (existing && !existing.hidden) { chooseKind(name); return true; }
-      if (existing) existing.hidden = false;
-      else docKinds.push({ name, color: color ?? freeColor(), hidden: false });
-      if (!formKinds.includes(name)) formKinds.push(name);
-      try { await saveDocKinds(docKinds); }
-      catch (error) { showToast(errorText(error, "تعذر حفظ النوع الجديد"), "error"); }
-      chooseKind(name);
-      showToast(`أُضيف النوع «${name}» ويظهر من الآن لكل الوثائق`);
-      return true;
+    const refreshFormKinds = () => {
+      formKinds.splice(0, formKinds.length, ...docKinds.filter(kind => !kind.hidden || kind.name === kindInput.value).map(kind => kind.name));
     };
-    const popoverHtml = () => `<div class="doc-kind-new-pop" role="dialog" aria-label="نوع جديد">
-        <p class="doc-kind-new-title">نوع وثيقة جديد</p>
-        <input id="d-kind-new-name" class="input-field" placeholder="مثل: كتاب شكر" value="${escHtml(kindDraftName)}" autocomplete="off" />
+    const persistKinds = async message => {
+      try { await saveDocKinds(docKinds); if (message) showToast(message); }
+      catch (error) { showToast(errorText(error, "تعذر حفظ أنواع الوثائق"), "error"); }
+    };
+    const chooseKind = name => { kindInput.value = name; formDirty = true; };
+    const close = () => { ui = null; renderKindControl(); };
+
+    const saveDraft = async () => {
+      const name = draftName.trim();
+      if (!name) { showToast("اكتب اسم النوع", "warn"); return; }
+      const editing = ui?.mode === "edit" ? kindByName(ui.name) : null;
+      const clash = kindByName(name);
+      if (clash && clash !== editing) {
+        if (!editing && clash.hidden) { clash.hidden = false; chooseKind(name); refreshFormKinds(); await persistKinds(`رجع النوع «${name}» للقائمة`); close(); return; }
+        showToast("يوجد نوع بنفس الاسم", "warn");
+        return;
+      }
+      if (editing) {
+        const old = editing.name;
+        editing.name = name;
+        editing.color = draftColor ?? editing.color;
+        // Documents keep their kind under the new name (the backend renames them on save).
+        [...generalDocs, ...outgoingDocs].forEach(item => { if (item.doc_type === old) item.doc_type = name; });
+        if (kindInput.value === old) kindInput.value = name;
+        refreshFormKinds();
+        await persistKinds(old === name ? "حُفظ لون النوع" : `صار اسم النوع «${name}»، وتغيّر بكل الوثائق`);
+      } else {
+        docKinds.push({ name, color: draftColor ?? freeColor(), hidden: false });
+        chooseKind(name);
+        refreshFormKinds();
+        await persistKinds(`أُضيف النوع «${name}» ويظهر من الآن لكل الوثائق`);
+      }
+      close();
+    };
+    const hideKind = async name => {
+      const count = usedBy(name);
+      if (formKinds.filter(kind => !kindByName(kind)?.hidden).length <= 1) { showToast("لازم يبقى نوع واحد ظاهر على الأقل", "warn"); return; }
+      if (count && !(await confirmAction(`«${name}» مستخدم في ${count} ${count === 1 ? "وثيقة" : "وثائق"}.\nإخفاؤه يشيله من الاختيارات للوثائق الجديدة بس، والوثائق القديمة تبقى بنوعها. وتگدر ترجعه بأي وقت من «+ نوع جديد».`, { title: "إخفاء نوع", confirmLabel: "إخفاء" }))) return;
+      kindByName(name).hidden = true;
+      if (kindInput.value === name) chooseKind(formKinds.find(kind => kind !== name && !kindByName(kind)?.hidden) ?? name);
+      refreshFormKinds();
+      await persistKinds(`أُخفي النوع «${name}»`);
+      close();
+    };
+    const deleteKind = async name => {
+      if (!(await confirmAction(`حذف النوع «${name}»؟ ما مستخدم بأي وثيقة.`, { title: "حذف نوع", confirmLabel: "حذف", danger: true }))) return;
+      docKinds.splice(docKinds.indexOf(kindByName(name)), 1);
+      if (kindInput.value === name) chooseKind(docKinds.find(kind => !kind.hidden)?.name ?? "");
+      refreshFormKinds();
+      await persistKinds(`حُذف النوع «${name}»`);
+      close();
+    };
+    const showHidden = async name => {
+      kindByName(name).hidden = false;
+      chooseKind(name);
+      refreshFormKinds();
+      await persistKinds(`رجع النوع «${name}» للقائمة`);
+      close();
+    };
+
+    const popoverHtml = () => {
+      const editing = ui.mode === "edit";
+      const color = draftColor ?? (editing ? kindByName(ui.name)?.color : freeColor());
+      const count = editing ? usedBy(ui.name) : 0;
+      const hidden = editing ? [] : docKinds.filter(kind => kind.hidden);
+      return `<div class="doc-kind-new-pop" role="dialog" aria-label="${editing ? "تعديل النوع" : "نوع جديد"}">
+        <p class="doc-kind-new-title">${editing ? `تعديل «${escHtml(ui.name)}»` : "نوع وثيقة جديد"}</p>
+        <input id="d-kind-new-name" class="input-field" placeholder="مثل: كتاب شكر" value="${escHtml(draftName)}" autocomplete="off" />
         <div class="doc-kind-new-colors" role="radiogroup" aria-label="اللون">
-          ${KIND_COLORS.map(color => `<button type="button" class="kind-swatch${(kindDraftColor ?? freeColor()) === color.id ? " is-active" : ""}" data-color="${color.id}" style="--kind:${color.hex}" title="${color.label}" aria-label="${color.label}"></button>`).join("")}
+          ${KIND_COLORS.map(item => `<button type="button" class="kind-swatch${color === item.id ? " is-active" : ""}" data-color="${item.id}" style="--kind:${item.hex}" title="${item.label}" aria-label="${item.label}"></button>`).join("")}
         </div>
-        <p class="doc-kind-new-help">يُضاف للقائمة ويظهر لكل الوثائق. تگدر تعدّله أو تخفيه من الإعدادات.</p>
+        <p class="doc-kind-new-help">${editing
+          ? (count ? `مستخدم في ${count} ${count === 1 ? "وثيقة" : "وثائق"}، وتغيير الاسم يتطبق عليها كلها.` : "ما مستخدم بأي وثيقة بعد.")
+          : "يُضاف للقائمة ويظهر لكل الوثائق. لتعديله بعدين: كليك يمين عليه."}</p>
+        ${hidden.length ? `<div class="doc-kind-hidden">
+          <p class="doc-kind-hidden-title">أنواع مخفية</p>
+          ${hidden.map(kind => `<div class="doc-kind-hidden-row"><span class="doc-kind-dot" style="--kind:${kindHex(kind)}"></span><span>${escHtml(kind.name)}</span>
+            <button type="button" class="doc-kind-unhide" data-kind="${escHtml(kind.name)}">إظهار</button></div>`).join("")}
+        </div>` : ""}
         <div class="doc-kind-new-actions">
-          <button type="button" id="d-kind-new-save" class="btn-primary">إضافة واختيار</button>
+          <button type="button" id="d-kind-new-save" class="btn-primary">${editing ? "حفظ التعديل" : "إضافة واختيار"}</button>
           <button type="button" id="d-kind-new-cancel" class="btn-secondary">إلغاء</button>
         </div>
       </div>`;
+    };
+    const menuHtml = () => {
+      const count = usedBy(ui.name);
+      return `<div class="doc-kind-ctx" role="menu" style="top:${ui.y}px;right:${ui.x}px">
+        <p class="doc-kind-ctx-head"><span class="doc-kind-dot" style="${kindVar(ui.name)}"></span>${escHtml(ui.name)}<span class="doc-kind-ctx-count">${count ? `${count} ${count === 1 ? "وثيقة" : "وثائق"}` : "غير مستخدم"}</span></p>
+        <button type="button" role="menuitem" class="doc-kind-ctx-item" data-act="edit">✎ تعديل الاسم واللون</button>
+        <button type="button" role="menuitem" class="doc-kind-ctx-item" data-act="hide">👁 إخفاء من الاختيارات</button>
+        ${count ? "" : `<button type="button" role="menuitem" class="doc-kind-ctx-item is-danger" data-act="delete">✕ حذف النوع</button>`}
+      </div>`;
+    };
     const renderKindControl = () => {
       const current = kindInput.value;
       const asButtons = formKinds.length <= KIND_BUTTONS_MAX;
-      kindControl.innerHTML = asButtons
+      const pop = ui && (ui.mode === "new" || ui.mode === "edit") ? popoverHtml() : "";
+      kindControl.innerHTML = (asButtons
         ? `<div class="doc-kind-wrap">
             <div class="doc-kind-seg" role="radiogroup" aria-labelledby="d-kind-label">
-              ${formKinds.map(kind => `<button type="button" class="doc-kind-option${current === kind ? " is-active" : ""}" role="radio" aria-checked="${current === kind}" data-kind="${escHtml(kind)}"><span class="doc-kind-dot" style="${kindVar(kind)}" aria-hidden="true"></span>${escHtml(kind)}</button>`).join("")}
+              ${formKinds.map(kind => `<button type="button" class="doc-kind-option${current === kind ? " is-active" : ""}" role="radio" aria-checked="${current === kind}" data-kind="${escHtml(kind)}" title="كليك يمين للتعديل أو الإخفاء"><span class="doc-kind-dot" style="${kindVar(kind)}" aria-hidden="true"></span>${escHtml(kind)}</button>`).join("")}
             </div>
             <div style="position:relative">
-              <button type="button" id="d-kind-new" class="doc-kind-new-btn" aria-expanded="${kindPopover}">+ نوع جديد</button>
-              ${kindPopover ? popoverHtml() : ""}
+              <button type="button" id="d-kind-new" class="doc-kind-new-btn" aria-expanded="${ui?.mode === "new"}">+ نوع جديد</button>
+              ${ui?.mode === "new" ? pop : ""}
             </div>
+            ${ui?.mode === "edit" ? `<div class="doc-kind-edit-anchor">${pop}</div>` : ""}
           </div>`
         : `<div class="doc-kind-picker">
-            <button type="button" id="d-kind-button" class="input-field doc-kind-picker-btn" aria-haspopup="listbox" aria-expanded="${kindMenuOpen}" aria-labelledby="d-kind-label">
+            <button type="button" id="d-kind-button" class="input-field doc-kind-picker-btn" aria-haspopup="listbox" aria-expanded="${ui?.mode === "list"}" aria-labelledby="d-kind-label">
               <span class="doc-kind-dot" style="${kindVar(current)}" aria-hidden="true"></span><span id="d-kind-text">${escHtml(current)}</span>
               <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m6 9 6 6 6-6"/></svg>
             </button>
-            ${kindPopover ? popoverHtml() : ""}
-            <div id="d-kind-menu" class="doc-subject-menu doc-kind-menu${kindMenuOpen ? "" : " hidden"}">
-              <input id="d-kind-search" class="input-field doc-kind-search" placeholder="ابحث عن نوع أو اكتب نوعًا جديدًا..." autocomplete="off" />
+            ${pop}
+            <div id="d-kind-menu" class="doc-subject-menu doc-kind-menu${ui?.mode === "list" || (ui?.mode === "menu" && ui.inList) ? "" : " hidden"}">
+              <input id="d-kind-search" class="input-field doc-kind-search" placeholder="ابحث عن نوع أو اكتب نوعًا جديدًا..." autocomplete="off" value="${escHtml(ui?.search ?? "")}" />
               <div id="d-kind-list" role="listbox"></div>
             </div>
-          </div>`;
+          </div>`)
+        + (ui?.mode === "menu" ? menuHtml() : "");
       bindKindControl();
     };
-    const openPopover = name => {
-      kindPopover = true; kindMenuOpen = false; kindDraftName = name ?? ""; kindDraftColor = null;
+    const openPopover = (mode, name = "") => {
+      ui = { mode, name };
+      draftName = mode === "edit" ? name : name;
+      draftColor = null;
       renderKindControl();
-      el.querySelector("#d-kind-new-name")?.focus();
+      const input = el.querySelector("#d-kind-new-name");
+      input?.focus();
+      input?.select();
+    };
+    const openMenu = (name, anchor, inList = false, search = "") => {
+      const box = kindControl.getBoundingClientRect();
+      const rect = anchor.getBoundingClientRect();
+      ui = { mode: "menu", name, inList, search, x: Math.max(0, box.right - rect.right), y: rect.bottom - box.top + 6 };
+      renderKindControl();
     };
     const bindKindControl = () => {
-      kindControl.querySelectorAll(".doc-kind-option").forEach(button => button.addEventListener("click", () => {
-        chooseKind(button.dataset.kind);
-        renderKindControl();
-      }));
-      kindControl.querySelector("#d-kind-new")?.addEventListener("click", () => {
-        if (kindPopover) { kindPopover = false; renderKindControl(); } else openPopover("");
+      kindControl.querySelectorAll(".doc-kind-option").forEach(button => {
+        button.addEventListener("click", () => { chooseKind(button.dataset.kind); close(); });
+        button.addEventListener("contextmenu", event => { event.preventDefault(); openMenu(button.dataset.kind, button); });
       });
+      kindControl.querySelector("#d-kind-new")?.addEventListener("click", () => ui?.mode === "new" ? close() : openPopover("new"));
+      kindControl.querySelectorAll(".doc-kind-ctx-item").forEach(item => item.addEventListener("click", () => {
+        const name = ui.name;
+        if (item.dataset.act === "edit") openPopover("edit", name);
+        else if (item.dataset.act === "hide") hideKind(name);
+        else deleteKind(name);
+      }));
       const nameInput = kindControl.querySelector("#d-kind-new-name");
       if (nameInput) {
-        nameInput.addEventListener("input", () => { kindDraftName = nameInput.value; });
-        const save = async () => {
-          if (await addKind(nameInput.value, kindDraftColor ?? freeColor())) { kindPopover = false; renderKindControl(); }
-        };
+        nameInput.addEventListener("input", () => { draftName = nameInput.value; });
         nameInput.addEventListener("keydown", event => {
-          if (event.key === "Enter") { event.preventDefault(); save(); }
-          if (event.key === "Escape") { kindPopover = false; renderKindControl(); }
+          if (event.key === "Enter") { event.preventDefault(); saveDraft(); }
+          if (event.key === "Escape") close();
         });
         kindControl.querySelectorAll(".doc-kind-new-colors .kind-swatch").forEach(swatch => swatch.addEventListener("click", () => {
-          kindDraftColor = swatch.dataset.color; renderKindControl(); kindControl.querySelector("#d-kind-new-name")?.focus();
+          draftColor = swatch.dataset.color; renderKindControl(); kindControl.querySelector("#d-kind-new-name")?.focus();
         }));
-        kindControl.querySelector("#d-kind-new-save").addEventListener("click", save);
-        kindControl.querySelector("#d-kind-new-cancel").addEventListener("click", () => { kindPopover = false; renderKindControl(); });
+        kindControl.querySelectorAll(".doc-kind-unhide").forEach(button => button.addEventListener("click", () => showHidden(button.dataset.kind)));
+        kindControl.querySelector("#d-kind-new-save").addEventListener("click", saveDraft);
+        kindControl.querySelector("#d-kind-new-cancel").addEventListener("click", close);
       }
       const kindButton = kindControl.querySelector("#d-kind-button");
       if (!kindButton) return;
@@ -1569,39 +1657,41 @@ export async function renderDocuments(container, user, ctx) {
       const renderKindList = () => {
         const needle = kindSearch.value.trim();
         const matches = formKinds.filter(kind => kind.includes(needle));
-        const exact = formKinds.includes(needle);
+        const exact = docKinds.some(kind => kind.name === needle && !kind.hidden);
         kindControl.querySelector("#d-kind-list").innerHTML = matches.map(kind => `
-          <button type="button" class="doc-link-option${kind === kindInput.value ? " is-picked" : ""}" role="option" aria-selected="${kind === kindInput.value}" data-kind="${escHtml(kind)}">
-            <span class="doc-kind-dot" style="${kindVar(kind)}" aria-hidden="true"></span>
-            <span class="doc-link-option-name">${escHtml(kind)}</span>
-            <span class="doc-link-option-check" aria-hidden="true">${kind === kindInput.value ? "✓" : ""}</span>
-          </button>`).join("")
+          <div class="doc-kind-row${ui?.mode === "menu" && ui.name === kind ? " is-menu" : ""}">
+            <button type="button" class="doc-link-option${kind === kindInput.value ? " is-picked" : ""}" role="option" aria-selected="${kind === kindInput.value}" data-kind="${escHtml(kind)}">
+              <span class="doc-kind-dot" style="${kindVar(kind)}" aria-hidden="true"></span>
+              <span class="doc-link-option-name">${escHtml(kind)}</span>
+              <span class="doc-link-option-check" aria-hidden="true">${kind === kindInput.value ? "✓" : ""}</span>
+            </button>
+            <button type="button" class="doc-kind-more" data-kind="${escHtml(kind)}" aria-label="خيارات ${escHtml(kind)}" title="تعديل أو إخفاء">⋯</button>
+          </div>`).join("")
           + `<button type="button" class="doc-link-option doc-kind-add-option" data-new="${escHtml(needle && !exact ? needle : "")}">
               <span class="doc-kind-add-plus" aria-hidden="true">+</span>
               <span class="doc-link-option-name">${needle && !exact ? `إضافة «${escHtml(needle)}» كنوع جديد` : "إضافة نوع جديد..."}</span>
             </button>`;
-        kindControl.querySelectorAll("#d-kind-list .doc-link-option[data-kind]").forEach(option => option.addEventListener("click", () => {
-          chooseKind(option.dataset.kind); kindMenuOpen = false; renderKindControl();
-        }));
-        kindControl.querySelector(".doc-kind-add-option").addEventListener("click", event => openPopover(event.currentTarget.dataset.new));
+        kindControl.querySelectorAll("#d-kind-list .doc-link-option[data-kind]").forEach(option => {
+          option.addEventListener("click", () => { chooseKind(option.dataset.kind); close(); });
+          option.addEventListener("contextmenu", event => { event.preventDefault(); openMenu(option.dataset.kind, option, true, kindSearch.value); });
+        });
+        kindControl.querySelectorAll(".doc-kind-more").forEach(button => button.addEventListener("click", () => openMenu(button.dataset.kind, button, true, kindSearch.value)));
+        kindControl.querySelector(".doc-kind-add-option").addEventListener("click", event => openPopover("new", event.currentTarget.dataset.new));
       };
       kindButton.addEventListener("click", () => {
-        kindMenuOpen = !kindMenuOpen; kindPopover = false; renderKindControl();
-        if (kindMenuOpen) kindControl.querySelector("#d-kind-search")?.focus();
+        ui = ui?.mode === "list" ? null : { mode: "list", search: "" };
+        renderKindControl();
+        if (ui) kindControl.querySelector("#d-kind-search")?.focus();
       });
-      if (kindMenuOpen) {
+      if (ui?.mode === "list" || (ui?.mode === "menu" && ui.inList)) {
         renderKindList();
-        kindSearch.addEventListener("input", renderKindList);
-        kindSearch.addEventListener("keydown", event => {
-          if (event.key === "Escape") { kindMenuOpen = false; renderKindControl(); kindControl.querySelector("#d-kind-button")?.focus(); }
-        });
+        kindSearch.addEventListener("input", () => { if (ui) ui.search = kindSearch.value; renderKindList(); });
+        kindSearch.addEventListener("keydown", event => { if (event.key === "Escape") { close(); kindControl.querySelector("#d-kind-button")?.focus(); } });
       }
     };
     renderKindControl();
     document.addEventListener("mousedown", event => {
-      if ((kindMenuOpen || kindPopover) && !kindControl.contains(event.target)) {
-        kindMenuOpen = false; kindPopover = false; renderKindControl();
-      }
+      if (ui && !kindControl.contains(event.target) && !event.target.closest?.(".app-dialog")) close();
     }, { signal });
 
     // Employees: the selected ones show as chips. Typing shows a short list of matches under the

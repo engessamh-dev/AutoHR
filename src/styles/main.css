@@ -1427,3 +1427,26 @@ html[data-ui-scale] #app-shell { height: calc(100vh / var(--ui-scale)); }
 .doc-kind-add-option{border-top:1px solid var(--ui-line)!important;margin-top:4px;color:var(--ui-accent)!important;font-weight:600}
 .doc-kind-add-plus{width:16px;text-align:center;font-weight:700}
 .doc-kind-picker .doc-kind-new-pop{top:calc(100% + 8px)}
+
+/* Managing kinds in the form: right-click menu, ⋯ in the list, hidden kinds */
+#d-kind-control{position:relative}
+.doc-kind-edit-anchor{position:relative;flex-basis:100%;height:0}
+.doc-kind-edit-anchor .doc-kind-new-pop{top:4px;right:0}
+.doc-kind-ctx{position:absolute;z-index:70;min-width:220px;padding:6px;border-radius:10px;background:var(--ui-surface);border:1px solid var(--ui-line-strong);box-shadow:0 16px 36px rgba(0,0,0,.3)}
+:root:not([data-theme="light"]) .doc-kind-ctx{background:#173a63}
+.doc-kind-ctx-head{display:flex;align-items:center;gap:8px;padding:6px 8px 8px;margin-bottom:4px;border-bottom:1px solid var(--ui-line);font-size:12px;font-weight:700;color:var(--ui-text-strong)}
+.doc-kind-ctx-count{margin-inline-start:auto;font-size:11px;font-weight:400;color:var(--ui-text-faint)}
+.doc-kind-ctx-item{display:block;width:100%;text-align:right;padding:8px 10px;border:0;border-radius:6px;background:transparent;color:var(--ui-text);font-size:13px;cursor:pointer}
+.doc-kind-ctx-item:hover{background:var(--ui-accent-soft);color:var(--ui-accent)}
+.doc-kind-ctx-item.is-danger{color:var(--ui-danger)}
+.doc-kind-ctx-item.is-danger:hover{background:color-mix(in srgb,var(--ui-danger) 12%,transparent);color:var(--ui-danger)}
+.doc-kind-row{display:flex;align-items:center;border-radius:6px}
+.doc-kind-row .doc-link-option{flex:1}
+.doc-kind-row.is-menu{background:var(--ui-accent-soft)}
+.doc-kind-more{width:30px;height:30px;flex:none;border:0;border-radius:6px;background:transparent;color:var(--ui-text-faint);font-size:16px;cursor:pointer;opacity:.5}
+.doc-kind-row:hover .doc-kind-more,.doc-kind-row.is-menu .doc-kind-more{opacity:1}
+.doc-kind-more:hover{background:var(--ui-hover);color:var(--ui-text-strong)}
+.doc-kind-hidden{border-top:1px solid var(--ui-line);padding-top:8px;display:flex;flex-direction:column;gap:6px}
+.doc-kind-hidden-title{font-size:11px;color:var(--ui-text-faint)}
+.doc-kind-hidden-row{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--ui-text-muted)}
+.doc-kind-unhide{margin-inline-start:auto;border:0;background:transparent;color:var(--ui-accent);font-size:12px;cursor:pointer}
