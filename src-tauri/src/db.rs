@@ -847,6 +847,14 @@ fn migrate(conn: &Connection) -> SqlResult<()> {
           employee_id INTEGER NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
           PRIMARY KEY (outgoing_doc_id, employee_id)
         );
+        CREATE TABLE IF NOT EXISTS general_doc_deleted_employees (
+          general_doc_id INTEGER NOT NULL REFERENCES general_docs(id) ON DELETE CASCADE,
+          employee_name TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS outgoing_doc_deleted_employees (
+          outgoing_doc_id INTEGER NOT NULL REFERENCES outgoing_docs(id) ON DELETE CASCADE,
+          employee_name TEXT NOT NULL
+        );
         CREATE TABLE IF NOT EXISTS outgoing_doc_attachments (
           id INTEGER PRIMARY KEY AUTOINCREMENT,
           outgoing_doc_id INTEGER NOT NULL REFERENCES outgoing_docs(id) ON DELETE CASCADE,

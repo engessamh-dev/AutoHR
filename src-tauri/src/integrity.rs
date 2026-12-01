@@ -771,8 +771,8 @@ fn table_label(table: &str) -> &'static str {
         "users" => "المستخدمون",
         "employees" | "employee_spouses" | "employee_family_members" | "employee_vehicles" | "grade_history" | "name_split_originals" | "name_parts_history" => "بيانات الموظفين",
         "employee_attachments" | "document_metadata" | "general_doc_attachments" | "outgoing_doc_attachments" => "سجلات المرفقات",
-        "general_docs" | "general_doc_employees" => "أرشيف الوثائق",
-        "outgoing_docs" | "outgoing_doc_employees" => "الكتب الصادرة",
+        "general_docs" | "general_doc_employees" | "general_doc_deleted_employees" => "أرشيف الوثائق",
+        "outgoing_docs" | "outgoing_doc_employees" | "outgoing_doc_deleted_employees" => "الكتب الصادرة",
         "app_settings" | "company_config" => "الإعدادات",
         _ => "بيانات أخرى",
     }

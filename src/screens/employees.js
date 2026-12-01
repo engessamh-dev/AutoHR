@@ -6,7 +6,7 @@ import { bindAttachmentScannerButtons } from "../attachments/integration.js";
 import { zoomToolbarHtml, mountZoomViewer } from "../attachments/zoom-viewer.js";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { open, save } from "@tauri-apps/plugin-dialog";
-import { showToast, formatDate, escHtml, debounce, confirmAction, chooseAction, confirmSaveChanges, AIRPORT_ZONES, errorText } from "../utils.js";
+import { showToast, formatDate, escHtml, debounce, confirmAction, chooseAction, confirmSaveChanges, AIRPORT_ZONES, errorText, arCount, AR_NOUNS } from "../utils.js";
 import { addressHtml, wireAddress, readAddress, composeResidence, citySuggestions, loadAddressPlaces, addressIsEmpty } from "../address-field.js";
 import { can } from "../permissions.js";
 import { openNameReview } from "./name-review.js";
@@ -211,7 +211,10 @@ function renderTable({ keepVisibleRows = false } = {}) {
   buildDocumentAlerts(rows).forEach(alert => alertsById.set(alert.employeeId, [...(alertsById.get(alert.employeeId) ?? []), alert]));
   const hiddenCount = matching.length - rows.length;
   const countEl = document.getElementById("emp-count");
-  if (countEl) countEl.textContent = `${matching.length} / ${_employees.length}`;
+  // «22 موظفًا» without a search or filter, «5 من 22» with one.
+  if (countEl) countEl.textContent = matching.length === _employees.length
+    ? arCount(_employees.length, AR_NOUNS.employee)
+    : `${matching.length} من ${_employees.length}`;
   const canCreate = can(_currentUser, "employees.create");
   const emptyMessage = _employees.length === 0
     ? (canCreate ? "لا يوجد موظفون بعد. اضغط «+ إضافة موظف» لإضافة أول موظف." : "لا يوجد موظفون بعد.")

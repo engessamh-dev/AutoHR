@@ -477,7 +477,7 @@ export async function renderDocuments(container, user, ctx) {
           <div class="flex gap-3 items-center flex-wrap">
             <input id="general-doc-search" class="input-field flex-1 min-w-[220px]"
               placeholder="بحث في ${archiveName()}: الجهة، الموضوع، العدد، الهامش، النبذة، أسماء الموظفين..." value="${escHtml(generalSearch)}" />
-            <span class="badge badge-gray" dir="ltr">${filteredDocs.length} / ${archiveDocs.length}</span>
+            <span class="badge badge-gray doc-result-count" title="عدد الوثائق الظاهرة">${hasActiveFilters ? `${filteredDocs.length} من ${archiveDocs.length}` : arCount(archiveDocs.length, AR_NOUNS.document)}</span>
             ${hasActiveFilters && can(user, "documents.print") && filteredAttachmentPaths.length
               ? `<button id="btn-print-filtered-attachments" class="btn-secondary px-3 py-2" title="طباعة مرفقات الوثائق الظاهرة في النتائج">طباعة مرفقات النتائج</button>` : ""}
             <button id="btn-toggle-general-filters" class="btn-secondary px-3 py-2"
@@ -1488,8 +1488,12 @@ export async function renderDocuments(container, user, ctx) {
       formKinds.splice(0, formKinds.length, ...docKinds.filter(kind => !kind.hidden || kind.name === kindInput.value).map(kind => kind.name));
     };
     const persistKinds = async message => {
-      try { await saveDocKinds(docKinds); if (message) showToast(message); }
-      catch (error) { showToast(errorText(error, "تعذر حفظ أنواع الوثائق"), "error"); }
+      try {
+        const saved = await saveDocKinds(docKinds);
+        if (Array.isArray(saved)) docKinds.splice(0, docKinds.length, ...saved);
+        if (message) showToast(message);
+      } catch (error) { showToast(errorText(error, "تعذر حفظ أنواع الوثائق"), "error"); }
+      docKinds.forEach(kind => { delete kind.previous_name; });
     };
     const chooseKind = name => { kindInput.value = name; formDirty = true; };
     const close = () => { ui = null; renderKindControl(); };
@@ -1506,6 +1510,7 @@ export async function renderDocuments(container, user, ctx) {
       }
       if (editing) {
         const old = editing.name;
+        if (old !== name) editing.previous_name = old;
         editing.name = name;
         editing.color = draftColor ?? editing.color;
         // Documents keep their kind under the new name (the backend renames them on save).
