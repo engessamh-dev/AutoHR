@@ -457,7 +457,7 @@ async function navigateTo(screen, options = {}) {
       console.error(err);
       container.innerHTML = `<div class="card space-y-3" role="alert">
         <p class="font-semibold text-autohr-red">تعذر تحميل هذه الصفحة</p>
-        <p class="text-sm text-gray-400" dir="auto">${escHtml(err?.message ?? err)}</p>
+        <p class="text-sm text-gray-400" dir="auto">${escHtml(errorText(err, "حدث خطأ غير متوقع"))}</p>
         <button type="button" id="btn-screen-retry" class="btn-secondary">إعادة المحاولة</button>
       </div>`;
       container.querySelector("#btn-screen-retry")?.addEventListener("click", () => navigateTo(screen, options));
