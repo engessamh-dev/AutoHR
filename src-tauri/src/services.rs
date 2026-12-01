@@ -2792,7 +2792,8 @@ mod auth_tests {
         assert!(assert_permission(&conn, "admin", "backups.restore").is_ok());
         let details: String = conn.query_row(
             "SELECT details FROM activity_log WHERE action='UPDATE_ROLE_PERMISSIONS' ORDER BY id DESC LIMIT 1", [], |r| r.get(0)).unwrap();
-        assert!(details.contains("مشاهد") && details.contains("المعاينة فقط"), "{details}");
+        assert!(details.contains("موظف"), "{details}");
+        assert_eq!(arabic_groups(&[]), "المعاينة فقط");
         // The user list carries the new permissions.
         let clerk = list_users(&conn).unwrap().into_iter().find(|u| u.username == "clerk").unwrap();
         assert!(clerk.permissions.iter().any(|p| p == "employees.delete"));

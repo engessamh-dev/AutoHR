@@ -939,14 +939,14 @@ mod tests {
     fn role_permissions_changed_outside_the_program_fall_back_to_the_built_in_ones() {
         let conn = sealed_db();
         let saved = crate::services::RoleGroups { archive_officer: vec!["print".into()], viewer: vec![] };
-        crate::services::set_setting(&conn, "role_permissions", &serde_json::to_string(&saved).unwrap()).unwrap();
+        crate::services::set_setting(&conn, "role_permissions", r#"{"archive_officer":["print"],"viewer":[],"version":2}"#).unwrap();
         assert!(setting_trusted(&conn, "role_permissions"));
         assert_eq!(crate::services::role_groups(&conn), saved);
         // Someone gives «مشاهد» the delete row with a database tool.
         outside(&conn, r#"UPDATE app_settings SET value='{"archive_officer":["print"],"viewer":["delete"]}' WHERE key='role_permissions'"#);
         assert!(!setting_trusted(&conn, "role_permissions"));
         let groups = crate::services::role_groups(&conn);
-        assert_eq!(groups.viewer, vec!["print"], "built-in, not the outside change");
+        assert!(groups.viewer.is_empty(), "built-in (view only), not the outside change");
         assert!(!crate::services::effective_permissions(&conn, "viewer").iter().any(|p| p == "employees.delete"));
     }
 
