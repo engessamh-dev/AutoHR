@@ -1057,6 +1057,30 @@ html[data-ui-scale] #app-shell { height: calc(100vh / var(--ui-scale)); }
 .doc-chip:not(:has(button)){padding:3px 10px}
 .doc-chip-remove{border:0;background:transparent;color:var(--ui-text-muted);cursor:pointer;font-size:10px;padding:2px 5px;border-radius:999px}
 .doc-chip-remove:hover{color:var(--ui-danger)}
+/* Linking a document to employees: chips, a short search menu, group buttons. */
+.doc-link{margin-top:12px;padding:12px;border:1px solid var(--ui-line);border-radius:10px;background:var(--ui-accent-soft);display:flex;flex-direction:column;gap:10px}
+.doc-link-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.doc-link-search{padding-right:36px!important}
+.doc-link-search-icon{position:absolute;right:12px;top:50%;transform:translateY(-50%);color:var(--ui-text-faint);pointer-events:none}
+.doc-link-menu{max-height:none}
+.doc-link-option{display:flex;align-items:center;gap:10px;width:100%;padding:9px 12px;border:0;border-bottom:1px solid var(--ui-line);background:transparent;color:var(--ui-text-strong);cursor:pointer;font-size:13px;text-align:right}
+.doc-link-option:last-of-type{border-bottom:0}
+.doc-link-option.is-active,.doc-link-option:hover{background:var(--ui-accent-soft)}
+.doc-link-option-check{width:16px;flex:none;color:var(--ui-accent);font-weight:700}
+.doc-link-option-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.doc-link-option-meta{font-size:11px;color:var(--ui-text-faint);white-space:nowrap}
+.doc-link-option.is-picked .doc-link-option-name{color:var(--ui-accent);font-weight:600}
+.doc-link-more{padding:8px 12px;font-size:11px;color:var(--ui-text-faint);border-top:1px solid var(--ui-line)}
+.doc-emp-number{display:inline-block;margin-inline-start:6px;padding:0 6px;border-radius:5px;background:var(--ui-surface);border:1px solid var(--ui-line);color:var(--ui-text-muted);font-size:11px;font-variant-numeric:tabular-nums;line-height:1.6}
+.doc-link-groups{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.doc-link-groups-label{font-size:12px;color:var(--ui-text-muted)}
+.doc-link-group-list{display:flex;flex-wrap:wrap;gap:6px;flex:1}
+.doc-link-group{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;border:1px dashed var(--ui-line-strong);background:transparent;color:var(--ui-text);font-size:12px;cursor:pointer}
+.doc-link-group:hover{border-color:var(--ui-accent);color:var(--ui-accent)}
+.doc-link-group.is-done{border-style:solid;border-color:var(--ui-accent);background:var(--ui-accent-soft);color:var(--ui-accent)}
+.doc-link-group-count{font-size:11px;padding:0 6px;border-radius:999px;background:var(--ui-surface);color:var(--ui-text-muted)}
+.doc-link-clear{border:0;background:transparent;color:var(--ui-text-muted);font-size:12px;cursor:pointer;padding:4px 6px}
+.doc-link-clear:hover{color:var(--ui-danger)}
 .doc-view-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 18px;margin:0}
 .doc-view-grid dt{font-size:11px;color:var(--ui-text-faint);margin-bottom:3px}
 .doc-view-grid dd{margin:0;font-size:14px;color:var(--ui-text-strong);white-space:pre-line;word-break:break-word}
@@ -1236,3 +1260,59 @@ html[data-ui-scale] #app-shell { height: calc(100vh / var(--ui-scale)); }
 .family-alert-who{color:var(--ui-text-muted)}
 :root[data-theme="light"]{--family-accent:#6d28d9}
 .emp-doc-cell .family-chip{margin-inline-start:8px}.family-tab-chip{margin-inline-start:6px;padding:0 7px;font-size:10px}.family-tab-chip::before{display:none}.emp-row-head .family-chip{margin-inline-start:4px}
+
+/* Employee file: «الكتب المرتبطة» tab */
+.emp-linked-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+.emp-linked-intro{font-size:12px;color:var(--ui-text-muted)}
+.emp-linked-filters{display:flex;gap:4px;padding:3px;border-radius:8px;background:var(--ui-sunken);border:1px solid var(--ui-line)}
+.emp-linked-filter{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border:0;border-radius:6px;background:transparent;color:var(--ui-text-muted);font-size:12px;cursor:pointer}
+.emp-linked-filter span{font-size:10px;padding:0 6px;border-radius:999px;background:var(--ui-hover);color:var(--ui-text-muted)}
+.emp-linked-filter.is-active{background:var(--ui-surface);color:var(--ui-accent);font-weight:700;box-shadow:0 1px 3px rgba(0,0,0,.15)}
+.emp-linked-list{display:flex;flex-direction:column;border:1px solid var(--ui-line);border-radius:10px;overflow:hidden}
+.emp-linked-row{display:flex;align-items:center;gap:12px;padding:11px 14px;border:0;border-bottom:1px solid var(--ui-line);background:var(--ui-surface);color:var(--ui-text);text-align:right;cursor:pointer;width:100%}
+.emp-linked-row:last-child{border-bottom:0}
+.emp-linked-row:hover{background:var(--ui-accent-soft)}
+.emp-linked-icon{flex:none;display:grid;place-items:center;width:34px;height:34px;border-radius:8px}
+.emp-linked-icon.is-general{background:var(--ui-info-bg);color:var(--ui-accent)}
+.emp-linked-icon.is-outgoing{background:var(--ui-ok-bg,rgba(34,197,94,.12));color:var(--ui-ok,#16a34a)}
+.emp-linked-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.emp-linked-subject{font-size:13px;font-weight:700;color:var(--ui-text-strong);display:flex;align-items:center;gap:8px}
+.emp-linked-tag{font-size:10px;font-weight:600;padding:1px 7px;border-radius:999px;background:var(--ui-warn-bg);color:var(--ui-warn)}
+.emp-linked-meta{font-size:11px;color:var(--ui-text-faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.emp-linked-side{flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:3px}
+.emp-linked-date{font-size:12px;color:var(--ui-text-muted);font-variant-numeric:tabular-nums}
+.emp-linked-extra{display:flex;gap:8px;font-size:11px;color:var(--ui-text-faint)}
+.emp-linked-empty{padding:28px 16px;text-align:center;font-size:12px;color:var(--ui-text-faint);border:1px dashed var(--ui-line-strong);border-radius:10px;display:flex;flex-direction:column;gap:6px}
+
+/* «نوع الوثيقة»: segmented choice in the form, tabs above the archive list */
+.doc-kind-dot{display:inline-block;width:8px;height:8px;border-radius:999px;flex:none}
+.doc-kind-dot.is-kind-0{background:#38bdf8}
+.doc-kind-dot.is-kind-1{background:#a78bfa}
+.doc-kind-dot.is-kind-2{background:#34d399}
+.doc-kind-dot.is-kind-3{background:#fbbf24}
+:root[data-theme="light"] .doc-kind-dot.is-kind-0{background:#0a5ea6}
+:root[data-theme="light"] .doc-kind-dot.is-kind-1{background:#6d28d9}
+:root[data-theme="light"] .doc-kind-dot.is-kind-2{background:#15803d}
+:root[data-theme="light"] .doc-kind-dot.is-kind-3{background:#b45309}
+.doc-kind-field{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.doc-kind-label{font-size:13px;color:var(--ui-text);font-weight:600}
+.doc-kind-seg{display:inline-flex;gap:3px;padding:3px;border-radius:9px;background:var(--ui-sunken);border:1px solid var(--ui-line)}
+:root:not([data-theme="light"]) .doc-kind-seg{background:rgba(0,0,0,.25)}
+.doc-kind-option{display:inline-flex;align-items:center;gap:7px;padding:6px 14px;border:0;border-radius:7px;background:transparent;color:var(--ui-text-muted);font-size:13px;cursor:pointer}
+.doc-kind-option:hover{color:var(--ui-text-strong)}
+.doc-kind-option.is-active{background:var(--ui-accent);color:#fff;font-weight:700;box-shadow:0 1px 4px rgba(0,0,0,.25)}
+.doc-kind-option.is-active .doc-kind-dot{background:#fff}
+.doc-kind-tabs{display:flex;flex-wrap:wrap;gap:6px}
+.doc-kind-tab{display:inline-flex;align-items:center;gap:7px;padding:5px 12px;border-radius:999px;border:1px solid var(--ui-line);background:transparent;color:var(--ui-text-muted);font-size:12px;cursor:pointer}
+.doc-kind-tab:hover{border-color:var(--ui-line-strong);color:var(--ui-text-strong)}
+.doc-kind-tab.is-active{border-color:var(--ui-accent);background:var(--ui-accent-soft);color:var(--ui-accent);font-weight:700}
+.doc-kind-count{font-size:10px;padding:0 6px;border-radius:999px;background:var(--ui-hover);color:var(--ui-text-muted);font-weight:600}
+.doc-memo-tag.is-kind-1{border-color:#a78bfa66;color:#c4b5fd}
+.doc-memo-tag.is-kind-2{border-color:#34d39966;color:#6ee7b7}
+.doc-memo-tag.is-kind-3{border-color:#fbbf2466;color:#fcd34d}
+:root[data-theme="light"] .doc-memo-tag.is-kind-1{color:#6d28d9}
+:root[data-theme="light"] .doc-memo-tag.is-kind-2{color:#15803d}
+:root[data-theme="light"] .doc-memo-tag.is-kind-3{color:#b45309}
+.doc-link .doc-chip{padding-inline:10px 4px}
+.doc-kind-option.is-active .doc-kind-dot.doc-kind-dot{background:#fff}
+.doc-chip-more{border:1px dashed var(--ui-line-strong);background:transparent;color:var(--ui-accent);border-radius:999px;padding:3px 10px;font-size:12px;cursor:pointer}

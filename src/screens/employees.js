@@ -30,6 +30,8 @@ let _closeAfterSave = false;
 let _afterSave = null;
 let _currentUser = null;
 let _companyConfig = null;
+let _navigateTo = null;
+let _linkedFilter = "all";
 // The job grade and step picklists, edited in «الإعدادات ← الدرجات والمراحل».
 let _jobLists = { grades: [], steps: [] };
 const DOCUMENT_EXTENSIONS = ["jpg", "jpeg", "png", "webp", "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx"];
@@ -72,6 +74,7 @@ function bindAttachmentDownloadButtons(container) {
 
 export async function renderEmployees(container, user, ctx) {
   _currentUser = user;
+  _navigateTo = ctx?.navigateTo ?? null;
   window.autohrCanLeaveCurrentScreen = confirmLeavePanel;
   const [employees, companyConfig] = await Promise.all([
     api.listEmployees(),
@@ -1451,7 +1454,13 @@ const TABS = [
   { id: "documents",   label: "المستمسكات" },
   { id: "family",      label: "أفراد الأسرة" },
   { id: "vehicle",     label: "المركبات" },
+  { id: "linked",      label: "الكتب المرتبطة" },
 ];
+
+/** Tabs shown for this employee: «الكتب المرتبطة» needs a saved employee and the archive permission. */
+function visibleTabs(emp) {
+  return TABS.filter(t => t.id !== "linked" || (emp?.id && can(_currentUser, "documents.view")));
+}
 
 function tabContent(tab, emp) {
   switch(tab) {
@@ -1520,6 +1529,8 @@ function tabContent(tab, emp) {
           <button id="btn-add-member" class="btn-secondary text-sm mt-2">+ إضافة فرد</button>
         </div>
       </div>`;
+
+    case "linked": return `<div id="emp-linked-docs"><p class="emp-linked-empty">جارٍ تحميل الكتب...</p></div>`;
 
     case "vehicle": return `
       <div>
@@ -1671,7 +1682,7 @@ function updateTabCounts() {
     })(),
   };
   panel.querySelectorAll(".emp-tab-count").forEach(badge => {
-    if (badge.dataset.countFor === "basic") return;
+    if (badge.dataset.countFor === "basic" || badge.dataset.countFor === "linked") return;
     const count = counts[badge.dataset.countFor];
     badge.hidden = !count;
     badge.textContent = count?.text ?? "";
@@ -1805,7 +1816,7 @@ function renderPanel(emp) {
     <!-- Tabs -->
     <div style="flex-shrink:0;display:flex;gap:2px;padding:8px 12px;
                 border-bottom:1px solid var(--ui-line);overflow-x:auto;flex-wrap:nowrap">
-      ${TABS.map(t => `
+      ${visibleTabs(emp).map(t => `
         <button class="tab-btn" data-tab="${t.id}" style="
           white-space:nowrap;padding:6px 10px;border-radius:6px;font-size:12px;border:none;
           cursor:pointer;transition:all .15s;
@@ -2063,6 +2074,13 @@ const _documentsViewLogged = new Set();
 function attachTabEvents(emp) {
   const panel = document.getElementById("emp-panel");
   if (!panel) return;
+
+  if (_activeTab === "linked" && emp?.id) loadLinkedDocs(emp);
+  else if (emp?.id && can(_currentUser, "documents.view") && !document.querySelector('.emp-tab-count[data-count-for="linked"]')?.dataset.loaded) {
+    // The tab's number shows before it is opened.
+    const badge = document.querySelector('.emp-tab-count[data-count-for="linked"]');
+    if (badge) { badge.dataset.loaded = "1"; loadLinkedDocs(emp); }
+  }
 
   if (_activeTab === "documents" && emp) {
     // Recorded once per employee and sign-in, not on every return to the tab.
@@ -3115,4 +3133,67 @@ async function readFieldsInto(target, path, imageUrl, title) {
     buildRows: result => ocrRows(result, target),
   });
   if (chosen && Object.keys(chosen).length) applyOcrValues(target, chosen);
+}
+
+// ── «الكتب المرتبطة»: incoming and outgoing archive documents linked to this employee ──
+const LINKED_FILTERS = [["all", "الكل"], ["general", "الوارد"], ["outgoing", "الصادر"]];
+
+async function loadLinkedDocs(emp) {
+  let docs;
+  try {
+    const [general, outgoing] = await Promise.all([api.listGeneralDocs(), api.listOutgoingDocs()]);
+    const linked = (list, kind) => (list ?? []).filter(d => (d.employee_ids ?? []).includes(emp.id)).map(d => ({ ...d, kind }));
+    docs = [...linked(general, "general"), ...linked(outgoing, "outgoing")]
+      .sort((a, b) => String(b.issue_date ?? "").localeCompare(String(a.issue_date ?? "")));
+  } catch (error) {
+    const box = document.getElementById("emp-linked-docs");
+    if (box) box.innerHTML = `<p class="emp-linked-empty">تعذر تحميل الكتب المرتبطة</p>`;
+    return;
+  }
+  const badge = document.querySelector('.emp-tab-count[data-count-for="linked"]');
+  if (badge) { badge.textContent = docs.length; badge.hidden = docs.length === 0; }
+  const box = document.getElementById("emp-linked-docs");
+  if (box) renderLinkedDocs(box, docs);
+}
+
+function renderLinkedDocs(box, docs) {
+  const counts = { all: docs.length, general: docs.filter(d => d.kind === "general").length, outgoing: docs.filter(d => d.kind === "outgoing").length };
+  const shown = _linkedFilter === "all" ? docs : docs.filter(d => d.kind === _linkedFilter);
+  const icon = kind => kind === "outgoing"
+    ? `<svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>`
+    : `<svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg>`;
+  box.innerHTML = `
+    <div class="emp-linked-head">
+      <p class="emp-linked-intro">الكتب والأوامر الإدارية من أرشيف الوثائق التي رُبطت بهذا الموظف.</p>
+      <div class="emp-linked-filters" role="tablist">
+        ${LINKED_FILTERS.map(([id, label]) => `<button type="button" class="emp-linked-filter${_linkedFilter === id ? " is-active" : ""}" data-filter="${id}" role="tab" aria-selected="${_linkedFilter === id}">${label}<span>${counts[id]}</span></button>`).join("")}
+      </div>
+    </div>
+    ${shown.length ? `<div class="emp-linked-list">${shown.map(d => {
+      const others = (d.employee_ids?.length ?? 1) - 1;
+      const files = d.attachment_paths?.length ?? 0;
+      return `<button type="button" class="emp-linked-row" data-kind="${d.kind}" data-id="${d.id}" title="فتح الوثيقة في الأرشيف">
+        <span class="emp-linked-icon is-${d.kind}">${icon(d.kind)}</span>
+        <span class="emp-linked-main">
+          <span class="emp-linked-subject">${escHtml(d.issuer || d.title || "بدون موضوع")}${d.hr_effect_type ? `<span class="emp-linked-tag">${escHtml(d.hr_effect_type)}</span>` : ""}</span>
+          <span class="emp-linked-meta">${[d.kind === "outgoing" ? "صادر" : "وارد", d.doc_type || (d.is_internal_memo ? "مذكرة داخلية" : ""), d.title ? escHtml(d.title) : "", d.doc_count ? `العدد <span dir="ltr">${escHtml(d.doc_count)}</span>` : ""].filter(Boolean).join(" · ")}</span>
+        </span>
+        <span class="emp-linked-side">
+          <span class="emp-linked-date" dir="ltr">${escHtml(d.issue_date ?? "")}</span>
+          <span class="emp-linked-extra">${files ? `📎 ${files}` : ""}${others > 0 ? `<span>${others === 1 ? "ومعه موظف آخر" : `ومعه ${others} آخرون`}</span>` : ""}</span>
+        </span>
+      </button>`;
+    }).join("")}</div>`
+    : `<div class="emp-linked-empty">
+        <p style="font-weight:600;color:var(--ui-text)">${docs.length ? "لا توجد كتب في هذا التصنيف" : "لا توجد كتب مرتبطة بهذا الموظف بعد"}</p>
+        <p>لربط كتاب، افتحه في «أرشيف الوثائق» وأضف اسم الموظف في قسم الموظفين المرتبطين.</p>
+      </div>`}`;
+  box.querySelectorAll(".emp-linked-filter").forEach(button => button.addEventListener("click", () => {
+    _linkedFilter = button.dataset.filter;
+    renderLinkedDocs(box, docs);
+  }));
+  box.querySelectorAll(".emp-linked-row").forEach(row => row.addEventListener("click", async () => {
+    if (!_navigateTo || !(await confirmLeavePanel())) return;
+    _navigateTo("documents", { archiveTab: row.dataset.kind, editDocId: Number(row.dataset.id) });
+  }));
 }

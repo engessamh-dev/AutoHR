@@ -18,6 +18,12 @@ function todayIso() {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
 }
 
+// «نوع الوثيقة». Older documents only had the «مذكرة داخلية» tick, so they read as one of the two.
+// (Design: the list will come from Settings; these are the starting kinds.)
+const DOC_KINDS = ["كتاب رسمي", "مذكرة داخلية", "تعميم", "أمر إداري"];
+const docKind = doc => doc?.doc_type && DOC_KINDS.includes(doc.doc_type) ? doc.doc_type : (doc?.is_internal_memo ? "مذكرة داخلية" : "كتاب رسمي");
+const kindClass = kind => `is-kind-${Math.max(DOC_KINDS.indexOf(kind), 0)}`;
+
 export async function renderDocuments(container, user, ctx) {
   let [generalDocs, outgoingDocs, employees, documentTypes, companyConfig] = await Promise.all([
     api.listGeneralDocs(),
@@ -57,7 +63,7 @@ export async function renderDocuments(container, user, ctx) {
   let generalFileFilter = "all";
   let generalDateFrom = "";
   let generalDateTo = "";
-  let generalMemoFilter = "all";
+  let generalMemoFilter = "all"; // نوع الوثيقة: "all" or one of DOC_KINDS
   let generalFiltersOpen = false;
   // Newest issue date first; a click on a column header sorts by that column.
   let sortKey = "issue_date";
@@ -373,8 +379,7 @@ export async function renderDocuments(container, user, ctx) {
     if (generalFileFilter === "without" && attachments.length > 0) return false;
     if (generalDateFrom && (!doc.issue_date || doc.issue_date < generalDateFrom)) return false;
     if (generalDateTo && (!doc.issue_date || doc.issue_date > generalDateTo)) return false;
-    if (generalMemoFilter === "yes" && !doc.is_internal_memo) return false;
-    if (generalMemoFilter === "no" && doc.is_internal_memo) return false;
+    if (generalMemoFilter !== "all" && docKind(doc) !== generalMemoFilter) return false;
 
     const needle = generalSearch.trim().toLowerCase();
     if (!needle) return true;
@@ -386,7 +391,7 @@ export async function renderDocuments(container, user, ctx) {
       doc.issuer,
       doc.doc_count,
       doc.margin,
-      doc.is_internal_memo ? "مذكرة داخلية" : "",
+      docKind(doc),
       doc.notes,
       ...attachments.map(fileName),
       ...(doc.employee_names ?? []),
@@ -446,9 +451,9 @@ export async function renderDocuments(container, user, ctx) {
       generalFileFilter !== "all",
       generalDateFrom,
       generalDateTo,
-      generalMemoFilter !== "all",
     ].filter(Boolean).length;
-    const hasActiveFilters = Boolean(generalSearch.trim()) || advancedFilterCount > 0;
+    const hasActiveFilters = Boolean(generalSearch.trim()) || advancedFilterCount > 0 || generalMemoFilter !== "all";
+    const kindCounts = Object.fromEntries(DOC_KINDS.map(kind => [kind, archiveDocs.filter(doc => docKind(doc) === kind).length]));
     const label = (text, forId) => `<label for="${forId}" class="doc-filter-label">${text}</label>`;
     const sortHeader = key => {
       const active = sortKey === key;
@@ -459,7 +464,7 @@ export async function renderDocuments(container, user, ctx) {
     };
     const cell = (doc, key) => {
       if (key === "issue_date") return `<td class="table-cell doc-cell-date">${formatDate(doc.issue_date)}</td>`;
-      if (key === "issuer") return `<td class="table-cell">${escHtml(doc.issuer || "—")}${doc.is_internal_memo ? ` <span class="doc-memo-tag">مذكرة داخلية</span>` : ""}</td>`;
+      if (key === "issuer") return `<td class="table-cell">${escHtml(doc.issuer || "—")}${docKind(doc) !== "كتاب رسمي" ? ` <span class="doc-memo-tag ${kindClass(docKind(doc))}">${escHtml(docKind(doc))}</span>` : ""}</td>`;
       if (key === "title") return `<td class="table-cell font-medium text-gray-100">${escHtml(doc.title || "—")}</td>`;
       return `<td class="table-cell">${escHtml(doc[key] || "—")}</td>`;
     };
@@ -478,6 +483,11 @@ export async function renderDocuments(container, user, ctx) {
             </button>
             ${canManage ? `<button id="btn-add-doc" class="btn-primary px-4 py-2">+ إضافة وثيقة</button>` : ""}
           </div>
+          <div class="doc-kind-tabs" role="tablist" aria-label="نوع الوثيقة">
+            ${[["all", "الكل", archiveDocs.length], ...DOC_KINDS.map(kind => [kind, kind, kindCounts[kind]])].map(([value, text, n]) => `
+              <button type="button" class="doc-kind-tab${generalMemoFilter === value ? " is-active" : ""}" data-kind="${escHtml(value)}" role="tab" aria-selected="${generalMemoFilter === value}">
+                ${value !== "all" ? `<span class="doc-kind-dot ${kindClass(value)}" aria-hidden="true"></span>` : ""}${escHtml(text)}<span class="doc-kind-count">${n}</span></button>`).join("")}
+          </div>
           ${generalFiltersOpen ? `
           <div class="doc-filter-grid">
             <div>${label("من تاريخ إصدار", "general-date-from")}
@@ -489,12 +499,6 @@ export async function renderDocuments(container, user, ctx) {
                 <option value="all" ${generalFileFilter === "all" ? "selected" : ""}>الكل</option>
                 <option value="with" ${generalFileFilter === "with" ? "selected" : ""}>لها مرفقات</option>
                 <option value="without" ${generalFileFilter === "without" ? "selected" : ""}>بدون مرفقات</option>
-              </select></div>
-            <div>${label("مذكرة داخلية", "general-memo-filter")}
-              <select id="general-memo-filter" class="input-field">
-                <option value="all" ${generalMemoFilter === "all" ? "selected" : ""}>الكل</option>
-                <option value="yes" ${generalMemoFilter === "yes" ? "selected" : ""}>نعم</option>
-                <option value="no" ${generalMemoFilter === "no" ? "selected" : ""}>لا</option>
               </select></div>
           </div>
           <div class="flex justify-end gap-2">
@@ -588,7 +592,11 @@ export async function renderDocuments(container, user, ctx) {
     onFilter("#general-file-filter", value => { generalFileFilter = value; });
     onFilter("#general-date-from", value => { generalDateFrom = value; });
     onFilter("#general-date-to", value => { generalDateTo = value; });
-    onFilter("#general-memo-filter", value => { generalMemoFilter = value; });
+    el.querySelectorAll(".doc-kind-tab").forEach(button => button.addEventListener("click", () => {
+      generalMemoFilter = button.dataset.kind;
+      currentPage = 1;
+      renderGeneral();
+    }));
     el.querySelector("#btn-clear-general-filters")?.addEventListener("click", () => {
       generalSearch = "";
       generalFileFilter = "all";
@@ -1064,7 +1072,7 @@ export async function renderDocuments(container, user, ctx) {
     const names = doc.employee_names ?? [];
     const rows = [
       ...listColumns().map(key => [COLUMN_LABELS[key], key === "issue_date" ? formatDate(doc.issue_date) : doc[key]]),
-      ["مذكرة داخلية", doc.is_internal_memo ? "نعم" : ""],
+      ["نوع الوثيقة", docKind(doc)],
       ["نبذة عامة عن الوثيقة", doc.notes],
       ["الهامش", doc.margin],
     ];
@@ -1152,34 +1160,34 @@ export async function renderDocuments(container, user, ctx) {
             </div>
           </div>
           <div style="border-top:1px solid var(--ui-line);padding-top:12px">
-            <div style="display:flex;flex-wrap:wrap;gap:10px 28px">
-              <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:13px;color:var(--ui-text)">
-                <input id="d-internal-memo" type="checkbox" ${doc?.is_internal_memo ? "checked" : ""}
-                  style="width:16px;height:16px;accent-color:var(--ui-accent)" />
-                مذكرة داخلية
-              </label>
+            <div style="display:flex;flex-direction:column;gap:12px">
+              <div class="doc-kind-field">
+                <span class="doc-kind-label" id="d-kind-label">نوع الوثيقة</span>
+                <div class="doc-kind-seg" role="radiogroup" aria-labelledby="d-kind-label">
+                  ${DOC_KINDS.map(kind => `<button type="button" class="doc-kind-option${docKind(doc) === kind ? " is-active" : ""}" role="radio" aria-checked="${docKind(doc) === kind}" data-kind="${escHtml(kind)}"><span class="doc-kind-dot ${kindClass(kind)}" aria-hidden="true"></span>${escHtml(kind)}</button>`).join("")}
+                </div>
+              </div>
               <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:13px;color:var(--ui-text)">
                 <input id="d-has-employees" type="checkbox" ${hasEmployeeLinks ? "checked" : ""}
                   style="width:16px;height:16px;accent-color:var(--ui-accent)" />
                 هل لهذه الوثيقة ارتباط بموظفي الشعبة/الوحدة؟
               </label>
             </div>
-            <div id="d-employee-linking" class="space-y-3" style="display:${hasEmployeeLinks ? "block" : "none"};margin-top:12px">
-              <div class="flex items-center justify-between gap-3">
+            <div id="d-employee-linking" class="doc-link" style="display:${hasEmployeeLinks ? "flex" : "none"}">
+              <div class="doc-link-head">
                 <div id="d-employee-chips" class="doc-chip-list"></div>
                 <span id="d-selected-count" class="badge badge-gray" style="flex:none">المحدد: ${selectedEmployeeIds.size}</span>
               </div>
-              <input id="d-employee-search" class="input-field" placeholder="ابحث باسم الموظف أو رقمه الوظيفي لإضافته..." />
-              <div id="d-employee-list" style="max-height:200px;overflow:auto;border:1px solid var(--ui-line);border-radius:8px">
-                ${employees.map(employee => `
-                  <label class="doc-employee-option" data-search="${escHtml(`${employee.full_name} ${employee.employee_number ?? ""}`.toLowerCase())}"
-                    style="display:flex;align-items:center;gap:9px;padding:9px 11px;border-bottom:1px solid var(--ui-line);cursor:pointer">
-                    <input class="d-employee-checkbox" type="checkbox" value="${employee.id}"
-                      ${selectedEmployeeIds.has(employee.id) ? "checked" : ""}
-                      style="width:15px;height:15px;accent-color:var(--ui-accent)" />
-                    <span style="font-size:12px;color:var(--ui-text)">${escHtml(employee.full_name)}</span>
-                    <span style="font-size:11px;color:var(--ui-text-faint)" dir="ltr">${escHtml(employee.employee_number ?? "")}</span>
-                  </label>`).join("") || `<p style="padding:12px;color:var(--ui-text-faint);font-size:12px">لا يوجد موظفون</p>`}
+              <div style="position:relative;min-width:0">
+                <svg class="doc-link-search-icon" aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+                <input id="d-employee-search" class="input-field doc-link-search" autocomplete="off" placeholder="اكتب اسم الموظف أو رقمه الوظيفي لإضافته..."
+                  role="combobox" aria-autocomplete="list" aria-controls="d-employee-menu" aria-expanded="false" />
+                <div id="d-employee-menu" class="doc-subject-menu doc-link-menu hidden" role="listbox"></div>
+              </div>
+              <div class="doc-link-groups">
+                <span class="doc-link-groups-label">إضافة مجموعة:</span>
+                <div id="d-employee-groups" class="doc-link-group-list"></div>
+                <button type="button" id="d-employee-clear" class="doc-link-clear">مسح الكل</button>
               </div>
             </div>
           </div>
@@ -1252,13 +1260,13 @@ export async function renderDocuments(container, user, ctx) {
 
     const collectDocData = () => ({
       title: el.querySelector("#d-title")?.value.trim() || "",
-      doc_type: null,
+      doc_type: el.querySelector(".doc-kind-option.is-active")?.dataset.kind ?? "كتاب رسمي",
       doc_number: el.querySelector("#d-number")?.value.trim() || null,
       issue_date: el.querySelector("#d-date")?.value || null,
       issuer: el.querySelector("#d-issuer")?.value.trim() || null,
       doc_count: el.querySelector("#d-count")?.value.trim() || null,
       margin: el.querySelector("#d-margin")?.value.trim() || null,
-      is_internal_memo: Boolean(el.querySelector("#d-internal-memo")?.checked),
+      is_internal_memo: el.querySelector(".doc-kind-option.is-active")?.dataset.kind === "مذكرة داخلية",
       notes: el.querySelector("#d-notes")?.value.trim() || null,
       employee_ids: el.querySelector("#d-has-employees")?.checked ? [...selectedEmployeeIds].sort((a, b) => a - b) : [],
     });
@@ -1365,43 +1373,138 @@ export async function renderDocuments(container, user, ctx) {
     });
     updateRequiredState();
 
-    // Employees: the selected ones show as chips above the list, so they are never lost in it.
+    el.querySelectorAll(".doc-kind-option").forEach(button => button.addEventListener("click", () => {
+      el.querySelectorAll(".doc-kind-option").forEach(other => {
+        const on = other === button;
+        other.classList.toggle("is-active", on);
+        other.setAttribute("aria-checked", String(on));
+      });
+      formDirty = true;
+    }));
+
+    // Employees: the selected ones show as chips. Typing shows a short list of matches under the
+    // search box (no long list of everyone), and the group buttons add many employees at once.
     const hasEmployeesCheckbox = el.querySelector("#d-has-employees");
     const employeeLinking = el.querySelector("#d-employee-linking");
-    const renderEmployeeChips = () => {
-      const chips = el.querySelector("#d-employee-chips");
-      chips.innerHTML = [...selectedEmployeeIds].map(id => `<span class="doc-chip">${escHtml(employeeName(id))}
-          <button type="button" class="doc-chip-remove" data-id="${id}" aria-label="إزالة ${escHtml(employeeName(id))}" title="إزالة">✕</button></span>`).join("")
-        || `<span style="font-size:11px;color:var(--ui-text-faint)">لم يُحدد أي موظف. اختر موظفًا أو أكثر من القائمة.</span>`;
-      el.querySelector("#d-selected-count").textContent = `المحدد: ${selectedEmployeeIds.size}`;
-      chips.querySelectorAll(".doc-chip-remove").forEach(button => button.addEventListener("click", () => {
-        const id = Number(button.dataset.id);
-        selectedEmployeeIds.delete(id);
-        const checkbox = el.querySelector(`.d-employee-checkbox[value="${id}"]`);
-        if (checkbox) checkbox.checked = false;
+    const employeeSearch = el.querySelector("#d-employee-search");
+    const employeeMenu = el.querySelector("#d-employee-menu");
+    const employeeById = id => employees.find(employee => employee.id === id);
+    const numberTag = employee => employee?.employee_number
+      ? `<span class="doc-emp-number" dir="ltr">${escHtml(employee.employee_number)}</span>` : "";
+    const activeEmployees = employees.filter(employee => employee.is_active !== 0 && employee.is_active !== false);
+    const employeeGroups = [
+      { id: "all", label: "كل موظفي الشعبة", members: activeEmployees },
+      { id: "morning", label: "الدوام الصباحي", members: activeEmployees.filter(employee => employee.work_schedule === "صباحي") },
+      { id: "evening", label: "المناوبون المسائيون", members: activeEmployees.filter(employee => employee.work_schedule === "مناوب مسائي") },
+    ].filter(group => group.members.length > 0);
+    const renderEmployeeGroups = () => {
+      const groups = el.querySelector("#d-employee-groups");
+      groups.innerHTML = employeeGroups.map(group => {
+        const done = group.members.every(employee => selectedEmployeeIds.has(employee.id));
+        return `<button type="button" class="doc-link-group${done ? " is-done" : ""}" data-group="${group.id}" ${done ? `aria-pressed="true"` : ""}>
+          ${done ? "✓ " : "+ "}${escHtml(group.label)}<span class="doc-link-group-count">${group.members.length}</span></button>`;
+      }).join("");
+      groups.querySelectorAll(".doc-link-group").forEach(button => button.addEventListener("click", () => {
+        const group = employeeGroups.find(item => item.id === button.dataset.group);
+        const done = group.members.every(employee => selectedEmployeeIds.has(employee.id));
+        group.members.forEach(employee => done ? selectedEmployeeIds.delete(employee.id) : selectedEmployeeIds.add(employee.id));
         formDirty = true;
         renderEmployeeChips();
       }));
+      el.querySelector("#d-employee-clear").hidden = selectedEmployeeIds.size === 0;
+    };
+    let showAllChips = false;
+    const renderEmployeeChips = () => {
+      const chips = el.querySelector("#d-employee-chips");
+      const CHIP_LIMIT = 10;
+      const ids = [...selectedEmployeeIds];
+      const visible = showAllChips ? ids : ids.slice(0, CHIP_LIMIT);
+      chips.innerHTML = visible.map(id => {
+        const employee = employeeById(id);
+        const name = employee?.full_name ?? employeeName(id);
+        return `<span class="doc-chip">${escHtml(name)}${numberTag(employee)}
+          <button type="button" class="doc-chip-remove" data-id="${id}" aria-label="إزالة ${escHtml(name)}" title="إزالة">✕</button></span>`;
+      }).join("")
+        + (ids.length > CHIP_LIMIT ? `<button type="button" class="doc-chip-more">${showAllChips ? "عرض أقل" : `+ ${ids.length - CHIP_LIMIT} آخرون، عرض الكل`}</button>` : "")
+        || `<span style="font-size:11px;color:var(--ui-text-faint)">لم يُحدد أي موظف. اكتب اسمًا في خانة البحث، أو أضف مجموعة.</span>`;
+      chips.querySelector(".doc-chip-more")?.addEventListener("click", () => { showAllChips = !showAllChips; renderEmployeeChips(); });
+      el.querySelector("#d-selected-count").textContent = `المحدد: ${selectedEmployeeIds.size}`;
+      chips.querySelectorAll(".doc-chip-remove").forEach(button => button.addEventListener("click", () => {
+        selectedEmployeeIds.delete(Number(button.dataset.id));
+        formDirty = true;
+        renderEmployeeChips();
+      }));
+      renderEmployeeGroups();
+    };
+    const EMPLOYEE_MATCH_LIMIT = 5;
+    let employeeMatchIndex = 0;
+    const employeeMatches = () => {
+      const needle = employeeSearch.value.trim().toLowerCase();
+      if (!needle) return [];
+      return employees.filter(employee =>
+        `${employee.full_name ?? ""} ${employee.employee_number ?? ""}`.toLowerCase().includes(needle));
+    };
+    const hideEmployeeMenu = () => {
+      employeeMenu.classList.add("hidden");
+      employeeSearch.setAttribute("aria-expanded", "false");
+    };
+    const pickEmployee = id => {
+      if (selectedEmployeeIds.has(id)) selectedEmployeeIds.delete(id); else selectedEmployeeIds.add(id);
+      formDirty = true;
+      employeeSearch.value = "";
+      hideEmployeeMenu();
+      renderEmployeeChips();
+      employeeSearch.focus();
+    };
+    const renderEmployeeMenu = () => {
+      const matches = employeeMatches();
+      if (!employeeSearch.value.trim() || document.activeElement !== employeeSearch) { hideEmployeeMenu(); return; }
+      employeeMatchIndex = Math.min(employeeMatchIndex, Math.max(matches.length - 1, 0));
+      const shown = matches.slice(0, EMPLOYEE_MATCH_LIMIT);
+      employeeMenu.innerHTML = shown.map((employee, index) => {
+        const picked = selectedEmployeeIds.has(employee.id);
+        return `<button type="button" class="doc-link-option${index === employeeMatchIndex ? " is-active" : ""}${picked ? " is-picked" : ""}"
+            role="option" aria-selected="${picked}" data-id="${employee.id}">
+          <span class="doc-link-option-check" aria-hidden="true">${picked ? "✓" : ""}</span>
+          <span class="doc-link-option-name">${escHtml(employee.full_name ?? "")}</span>
+          ${employee.job_title ? `<span class="doc-link-option-meta">${escHtml(employee.job_title)}</span>` : ""}
+          ${numberTag(employee)}
+        </button>`;
+      }).join("")
+        + (matches.length > EMPLOYEE_MATCH_LIMIT ? `<p class="doc-link-more">و${matches.length - EMPLOYEE_MATCH_LIMIT} آخرون. اكتب أكثر لتضييق النتائج.</p>` : "")
+        + (matches.length === 0 ? `<p class="doc-link-more">لا يوجد موظف بهذا الاسم أو الرقم</p>` : "");
+      employeeMenu.classList.remove("hidden");
+      employeeSearch.setAttribute("aria-expanded", "true");
+      employeeMenu.querySelectorAll(".doc-link-option").forEach(button => {
+        button.addEventListener("mousedown", event => event.preventDefault());
+        button.addEventListener("click", () => pickEmployee(Number(button.dataset.id)));
+      });
     };
     renderEmployeeChips();
     hasEmployeesCheckbox.addEventListener("change", () => {
-      employeeLinking.style.display = hasEmployeesCheckbox.checked ? "block" : "none";
+      employeeLinking.style.display = hasEmployeesCheckbox.checked ? "flex" : "none";
       if (!hasEmployeesCheckbox.checked) {
         selectedEmployeeIds.clear();
-        el.querySelectorAll(".d-employee-checkbox").forEach(checkbox => { checkbox.checked = false; });
         renderEmployeeChips();
       }
     });
-    el.querySelectorAll(".d-employee-checkbox").forEach(checkbox => checkbox.addEventListener("change", () => {
-      const id = Number(checkbox.value);
-      if (checkbox.checked) selectedEmployeeIds.add(id); else selectedEmployeeIds.delete(id);
+    el.querySelector("#d-employee-clear").addEventListener("click", () => {
+      selectedEmployeeIds.clear();
+      formDirty = true;
       renderEmployeeChips();
-    }));
-    el.querySelector("#d-employee-search").addEventListener("input", event => {
-      const needle = event.target.value.trim().toLowerCase();
-      el.querySelectorAll(".doc-employee-option").forEach(option => {
-        option.style.display = !needle || option.dataset.search.includes(needle) ? "flex" : "none";
-      });
+    });
+    employeeSearch.addEventListener("input", () => { employeeMatchIndex = 0; renderEmployeeMenu(); });
+    employeeSearch.addEventListener("focus", renderEmployeeMenu);
+    employeeSearch.addEventListener("blur", hideEmployeeMenu);
+    employeeSearch.addEventListener("keydown", event => {
+      const count = Math.min(employeeMatches().length, EMPLOYEE_MATCH_LIMIT);
+      if (event.key === "ArrowDown" && count) { employeeMatchIndex = (employeeMatchIndex + 1) % count; renderEmployeeMenu(); event.preventDefault(); }
+      else if (event.key === "ArrowUp" && count) { employeeMatchIndex = (employeeMatchIndex - 1 + count) % count; renderEmployeeMenu(); event.preventDefault(); }
+      else if (event.key === "Enter") {
+        event.preventDefault();
+        const match = employeeMatches()[employeeMatchIndex];
+        if (match) pickEmployee(match.id);
+      } else if (event.key === "Escape") hideEmployeeMenu();
     });
 
     const pendingName = path => String(path).split(/[\\/]/).pop();
