@@ -241,6 +241,7 @@ CREATE TABLE IF NOT EXISTS general_doc_attachments (
   general_doc_id INTEGER NOT NULL REFERENCES general_docs(id) ON DELETE CASCADE,
   file_path      TEXT NOT NULL,
   sort_order     INTEGER NOT NULL DEFAULT 0,
+  label          TEXT,
   created_at     TEXT DEFAULT (datetime('now'))
 );
 
@@ -265,11 +266,23 @@ CREATE TABLE IF NOT EXISTS outgoing_doc_employees (
   PRIMARY KEY (outgoing_doc_id, employee_id)
 );
 
+-- Names of deleted employees, kept on the documents they were linked to («موظف محذوف»).
+CREATE TABLE IF NOT EXISTS general_doc_deleted_employees (
+  general_doc_id INTEGER NOT NULL REFERENCES general_docs(id) ON DELETE CASCADE,
+  employee_name  TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS outgoing_doc_deleted_employees (
+  outgoing_doc_id INTEGER NOT NULL REFERENCES outgoing_docs(id) ON DELETE CASCADE,
+  employee_name   TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS outgoing_doc_attachments (
   id              INTEGER PRIMARY KEY AUTOINCREMENT,
   outgoing_doc_id INTEGER NOT NULL REFERENCES outgoing_docs(id) ON DELETE CASCADE,
   file_path       TEXT NOT NULL,
   sort_order      INTEGER NOT NULL DEFAULT 0,
+  label           TEXT,
   created_at      TEXT DEFAULT (datetime('now'))
 );
 

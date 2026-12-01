@@ -6,7 +6,7 @@ import { bindAttachmentScannerButtons } from "../attachments/integration.js";
 import { zoomToolbarHtml, mountZoomViewer } from "../attachments/zoom-viewer.js";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { open, save } from "@tauri-apps/plugin-dialog";
-import { showToast, formatDate, escHtml, debounce, confirmAction, confirmSaveChanges, AIRPORT_ZONES, errorText } from "../utils.js";
+import { showToast, formatDate, escHtml, debounce, confirmAction, chooseAction, confirmSaveChanges, AIRPORT_ZONES, errorText, arCount, AR_NOUNS } from "../utils.js";
 import { addressHtml, wireAddress, readAddress, composeResidence, citySuggestions, loadAddressPlaces, addressIsEmpty } from "../address-field.js";
 import { can } from "../permissions.js";
 import { openNameReview } from "./name-review.js";
@@ -30,6 +30,8 @@ let _closeAfterSave = false;
 let _afterSave = null;
 let _currentUser = null;
 let _companyConfig = null;
+let _navigateTo = null;
+let _linkedFilter = "all";
 // The job grade and step picklists, edited in «الإعدادات ← الدرجات والمراحل».
 let _jobLists = { grades: [], steps: [] };
 const DOCUMENT_EXTENSIONS = ["jpg", "jpeg", "png", "webp", "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx"];
@@ -72,6 +74,7 @@ function bindAttachmentDownloadButtons(container) {
 
 export async function renderEmployees(container, user, ctx) {
   _currentUser = user;
+  _navigateTo = ctx?.navigateTo ?? null;
   window.autohrCanLeaveCurrentScreen = confirmLeavePanel;
   const [employees, companyConfig] = await Promise.all([
     api.listEmployees(),
@@ -176,26 +179,74 @@ function filtered() {
   );
 }
 
-/** The list's «المستمسكات» column: what has expired or is close to expiry, by the reminder settings. */
+// «حالة الوثائق»: one short line per employee. Each document that needs attention is a small
+// coloured chip with a one-word name (red: expired, amber: expires soon); the family has one chip
+// in the colour of its worst card. The dates are in the card that opens on hover.
+const SHORT_DOC_NAMES = { national: "الهوية", passport: "الجواز", airport: "باج المطار", ministry: "هوية الوزارة", vehicle: "المركبة" };
+const DOC_CHIPS_MAX = 2;
+const familyIcon = `<svg aria-hidden="true" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>`;
+
 function documentsCell(employee, alertsById) {
-  if (!employee.is_active) return `<span class="emp-doc-cell is-none">—</span>`;
+  if (!employee.is_active) return `<span class="emp-st is-none">—</span>`;
   const all = alertsById.get(employee.id) ?? [];
+  if (!all.length) return `<span class="emp-st is-ok"><span class="emp-st-check" aria-hidden="true">✓</span>سليمة</span>`;
+  const own = all.filter(a => !a.family);
   const family = all.filter(a => a.family);
-  const alerts = all.filter(a => !a.family);
-  const familyChip = family.length
-    ? `<span class="family-chip" title="${escHtml(family.map(a => `${a.documentName} (${a.family.relation}: ${a.family.name}): ${a.expired ? "منتهية في" : "تنتهي في"} ${formatDate(a.expiryDate)}`).join("\n"))}">أسرة${family.length > 1 ? ` ${family.length}` : ""}</span>`
-    : "";
-  if (!alerts.length && family.length) return `<span class="emp-doc-cell is-ok"><span class="emp-dot ok" aria-hidden="true"></span>سليمة${familyChip}</span>`;
-  const expired = alerts.filter(a => a.expired).length;
-  const soon = alerts.length - expired;
-  if (!alerts.length) return `<span class="emp-doc-cell is-ok"><span class="emp-dot ok" aria-hidden="true"></span>سليمة</span>`;
-  const label = (count, text) => count > 1 ? `${count} ${text}` : text;
-  const parts = [
-    expired && `<span class="emp-doc-tag bad">${label(expired, "منتهي")}</span>`,
-    soon && `<span class="emp-doc-tag warn">${label(soon, "ينتهي قريبًا")}</span>`,
-  ].filter(Boolean).join(`<span class="emp-doc-sep" aria-hidden="true">·</span>`);
-  const names = alerts.map(a => `${a.documentName}: ${a.expired ? "منتهي في" : "ينتهي في"} ${formatDate(a.expiryDate)}`).join("\n");
-  return `<span class="emp-doc-cell" title="${escHtml(names)}"><span class="emp-dot ${expired ? "bad" : "warn"}" aria-hidden="true"></span>${parts}${familyChip}</span>`;
+  const chips = own.slice(0, DOC_CHIPS_MAX).map(a =>
+    `<span class="emp-st-chip ${a.expired ? "bad" : "warn"}">${escHtml(SHORT_DOC_NAMES[a.documentKey] ?? a.documentType)}</span>`);
+  if (own.length > DOC_CHIPS_MAX) chips.push(`<span class="emp-st-more" dir="ltr">+${own.length - DOC_CHIPS_MAX}</span>`);
+  if (family.length) {
+    const tone = family.some(a => a.expired) ? "bad" : "warn";
+    chips.push(`<span class="emp-st-chip ${tone} is-family">${familyIcon}${family.length}</span>`);
+  }
+  const expired = all.filter(a => a.expired).length;
+  const summary = [expired && `${arCount(expired, AR_NOUNS.document)} منتهية`, all.length - expired && `${arCount(all.length - expired, AR_NOUNS.document)} قريبة من الانتهاء`].filter(Boolean).join("، ");
+  return `<span class="emp-st" tabindex="0" data-status-for="${employee.id}" aria-label="${escHtml(summary)}">${chips.join("")}</span>`;
+}
+
+/** The card shown over «حالة الوثائق»: each document with its date and the days left or past. */
+function statusCardHtml(alerts) {
+  const when = a => a.days < 0 ? `انتهت منذ ${arCount(-a.days, AR_NOUNS.day)}` : a.days === 0 ? "تنتهي اليوم" : `تنتهي خلال ${arCount(a.days, AR_NOUNS.day)}`;
+  const row = a => `<li class="emp-st-item">
+      <span class="emp-st-dot ${a.expired ? "bad" : "warn"}" aria-hidden="true"></span>
+      <span class="emp-st-name">${escHtml(a.family ? `${a.family.relation}: ${a.family.name || "بلا اسم"}` : a.documentName)}${a.family ? `<span class="emp-st-sub">${escHtml(a.documentName)}</span>` : ""}</span>
+      <span class="emp-st-when ${a.expired ? "bad" : "warn"}">${when(a)}<span class="emp-st-date" dir="ltr">${escHtml(formatDate(a.expiryDate))}</span></span>
+    </li>`;
+  const own = alerts.filter(a => !a.family);
+  const family = alerts.filter(a => a.family);
+  return `${own.length ? `<p class="emp-st-head">وثائق الموظف</p><ul>${own.map(row).join("")}</ul>` : ""}
+    ${family.length ? `<p class="emp-st-head">بطاقات أفراد الأسرة</p><ul>${family.map(row).join("")}</ul>` : ""}
+    <p class="emp-st-foot">اضغط على الصف لفتح ملف الموظف</p>`;
+}
+
+function bindStatusCards(wrap, alertsById) {
+  let card = document.getElementById("emp-st-card");
+  if (!card) {
+    card = document.createElement("div");
+    card.id = "emp-st-card";
+    card.className = "emp-st-card";
+    card.setAttribute("role", "tooltip");
+    card.hidden = true;
+    document.body.append(card);
+  }
+  const show = cell => {
+    const alerts = alertsById.get(Number(cell.dataset.statusFor)) ?? [];
+    if (!alerts.length) return;
+    card.innerHTML = statusCardHtml(alerts);
+    card.hidden = false;
+    const rect = cell.getBoundingClientRect();
+    const below = rect.bottom + card.offsetHeight + 12 < window.innerHeight;
+    card.style.top = `${below ? rect.bottom + 6 : rect.top - card.offsetHeight - 6}px`;
+    card.style.left = `${Math.max(8, Math.min(rect.left + rect.width / 2 - card.offsetWidth / 2, window.innerWidth - card.offsetWidth - 8))}px`;
+  };
+  const hide = () => { card.hidden = true; };
+  wrap.querySelectorAll(".emp-st[data-status-for]").forEach(cell => {
+    cell.addEventListener("mouseenter", () => show(cell));
+    cell.addEventListener("mouseleave", hide);
+    cell.addEventListener("focus", () => show(cell));
+    cell.addEventListener("blur", hide);
+  });
+  wrap.addEventListener("scroll", hide, { passive: true });
 }
 
 function renderTable({ keepVisibleRows = false } = {}) {
@@ -208,7 +259,10 @@ function renderTable({ keepVisibleRows = false } = {}) {
   buildDocumentAlerts(rows).forEach(alert => alertsById.set(alert.employeeId, [...(alertsById.get(alert.employeeId) ?? []), alert]));
   const hiddenCount = matching.length - rows.length;
   const countEl = document.getElementById("emp-count");
-  if (countEl) countEl.textContent = `${matching.length} / ${_employees.length}`;
+  // «22 موظفًا» without a search or filter, «5 من 22» with one.
+  if (countEl) countEl.textContent = matching.length === _employees.length
+    ? arCount(_employees.length, AR_NOUNS.employee)
+    : `${matching.length} من ${_employees.length}`;
   const canCreate = can(_currentUser, "employees.create");
   const emptyMessage = _employees.length === 0
     ? (canCreate ? "لا يوجد موظفون بعد. اضغط «+ إضافة موظف» لإضافة أول موظف." : "لا يوجد موظفون بعد.")
@@ -219,7 +273,7 @@ function renderTable({ keepVisibleRows = false } = {}) {
         <th class="table-header">الرقم الوظيفي</th>
         <th class="table-header">الاسم الرباعي</th>
         <th class="table-header">العنوان الوظيفي</th>
-        <th class="table-header emp-doc-col">المستمسكات</th>
+        <th class="table-header emp-doc-col" title="الوثائق المنتهية أو القريبة من الانتهاء. أحمر: منتهية، برتقالي: قريبة. مرّر المؤشر لرؤية التواريخ">حالة الوثائق</th>
         <th class="table-header">الهاتف</th>
         <th class="table-header">الحالة</th>
       </tr></thead>
@@ -234,7 +288,7 @@ function renderTable({ keepVisibleRows = false } = {}) {
               <td class="table-cell">${documentsCell(e, alertsById)}</td>
               <td class="table-cell" dir="ltr">${escHtml(e.phone ?? "—")}</td>
               <td class="table-cell">
-                <span class="badge ${e.is_active ? "badge-green" : "badge-gray"}">
+                <span class="badge ${e.is_active ? "badge-ok" : "badge-gray"}">
                   ${e.is_active ? "نشط" : "غير نشط"}
                 </span>
               </td>
@@ -245,6 +299,7 @@ function renderTable({ keepVisibleRows = false } = {}) {
       <button type="button" id="emp-show-more" class="btn-secondary text-sm px-4 py-1.5">عرض المزيد (${hiddenCount} متبقٍ)</button>
     </div>` : ""}`;
   // One delegated listener instead of one per row.
+  bindStatusCards(wrap, alertsById);
   wrap.querySelector("tbody")?.addEventListener("click", event => {
     const row = event.target.closest("tr[data-id]");
     if (!row) return;
@@ -1451,7 +1506,13 @@ const TABS = [
   { id: "documents",   label: "المستمسكات" },
   { id: "family",      label: "أفراد الأسرة" },
   { id: "vehicle",     label: "المركبات" },
+  { id: "linked",      label: "الكتب المرتبطة" },
 ];
+
+/** Tabs shown for this employee: «الكتب المرتبطة» needs a saved employee and the archive permission. */
+function visibleTabs(emp) {
+  return TABS.filter(t => t.id !== "linked" || (emp?.id && can(_currentUser, "documents.view")));
+}
 
 function tabContent(tab, emp) {
   switch(tab) {
@@ -1521,6 +1582,8 @@ function tabContent(tab, emp) {
         </div>
       </div>`;
 
+    case "linked": return `<div id="emp-linked-docs"><p class="emp-linked-empty">جارٍ تحميل الكتب...</p></div>`;
+
     case "vehicle": return `
       <div>
         <div id="vehicle-list"></div>
@@ -1589,7 +1652,8 @@ export function missingFields(emp) {
 
 /** «نقص N» with the empty fields named on hover, or nothing. */
 function missingBadge(missing, cls = "") {
-  return missing.length ? `<span class="emp-missing-badge ${cls}" title="بيانات ناقصة: ${escHtml(missing.join("، "))}">نقص ${missing.length}</span>` : "";
+  // «بيانات ناقصة» is about the employee's own fields, not their documents («حالة الوثائق»).
+  return missing.length ? `<span class="emp-missing-badge ${cls}" title="حقول غير مكتملة في ملف الموظف: ${escHtml(missing.join("، "))}">بيانات ناقصة<b>${missing.length}</b></span>` : "";
 }
 
 /** The panel's values now: what is typed in the visible tab, otherwise the draft. */
@@ -1671,7 +1735,7 @@ function updateTabCounts() {
     })(),
   };
   panel.querySelectorAll(".emp-tab-count").forEach(badge => {
-    if (badge.dataset.countFor === "basic") return;
+    if (badge.dataset.countFor === "basic" || badge.dataset.countFor === "linked") return;
     const count = counts[badge.dataset.countFor];
     badge.hidden = !count;
     badge.textContent = count?.text ?? "";
@@ -1805,7 +1869,7 @@ function renderPanel(emp) {
     <!-- Tabs -->
     <div style="flex-shrink:0;display:flex;gap:2px;padding:8px 12px;
                 border-bottom:1px solid var(--ui-line);overflow-x:auto;flex-wrap:nowrap">
-      ${TABS.map(t => `
+      ${visibleTabs(emp).map(t => `
         <button class="tab-btn" data-tab="${t.id}" style="
           white-space:nowrap;padding:6px 10px;border-radius:6px;font-size:12px;border:none;
           cursor:pointer;transition:all .15s;
@@ -2003,7 +2067,33 @@ function renderPanel(emp) {
 
   // Delete
   panel.querySelector("#panel-delete")?.addEventListener("click", async () => {
-    if (!(await confirmAction(`تأكيد حذف الموظف "${emp.full_name}"؟`))) return;
+    // A deleted employee's name stays on the archive documents linked to them; when there are
+    // such documents, «غير نشط» is offered first, since it keeps the employee file too.
+    let linked = [];
+    try {
+      const [general, outgoing] = await Promise.all([api.listGeneralDocs(), api.listOutgoingDocs()]);
+      linked = [...(general ?? []), ...(outgoing ?? [])].filter(d => (d.employee_ids ?? []).includes(emp.id));
+    } catch { linked = []; }
+    if (linked.length) {
+      const sample = [...new Set(linked.map(d => d.issuer || d.title).filter(Boolean))].slice(0, 3).join("، ");
+      const choice = await chooseAction(
+        `«${emp.full_name}» مرتبط بـ ${linked.length} ${linked.length === 1 ? "وثيقة" : "وثائق"} في الأرشيف${sample ? ` (${sample}${linked.length > 3 ? "…" : ""})` : ""}.\n\n`
+        + `عند حذفه تبقى الوثائق كما هي، ويبقى اسمه عليها مع علامة «موظف محذوف»، لكن يُحذف ملفه ومستمسكاته نهائيًا.\n\n`
+        + `إذا كان الموظف قد ترك العمل، فالأفضل جعله «غير نشط»: يختفي من القوائم ويبقى ملفه ووثائقه محفوظة.`,
+        { title: "حذف موظف مرتبط بوثائق", cancelValue: "cancel", choices: [
+          { value: "inactive", label: "جعله غير نشط", className: "btn-primary" },
+          { value: "delete", label: "حذف نهائيًا", className: "btn-danger-solid" },
+          { value: "cancel", label: "إلغاء", className: "btn-secondary" },
+        ] });
+      if (choice === "cancel") return;
+      if (choice === "inactive") {
+        _panelDraft = { ...(_panelDraft ?? emp), is_active: 0 };
+        const box = document.getElementById("f-is_active");
+        if (box) { box.checked = false; box.dispatchEvent(new Event("change", { bubbles: true })); }
+        panel.querySelector("#panel-save")?.click();
+        return;
+      }
+    } else if (!(await confirmAction(`تأكيد حذف الموظف "${emp.full_name}"؟`))) return;
     try {
       await api.deleteEmployee(emp.id);
       showToast("تم حذف الموظف");
@@ -2063,6 +2153,13 @@ const _documentsViewLogged = new Set();
 function attachTabEvents(emp) {
   const panel = document.getElementById("emp-panel");
   if (!panel) return;
+
+  if (_activeTab === "linked" && emp?.id) loadLinkedDocs(emp);
+  else if (emp?.id && can(_currentUser, "documents.view") && !document.querySelector('.emp-tab-count[data-count-for="linked"]')?.dataset.loaded) {
+    // The tab's number shows before it is opened.
+    const badge = document.querySelector('.emp-tab-count[data-count-for="linked"]');
+    if (badge) { badge.dataset.loaded = "1"; loadLinkedDocs(emp); }
+  }
 
   if (_activeTab === "documents" && emp) {
     // Recorded once per employee and sign-in, not on every return to the tab.
@@ -3115,4 +3212,67 @@ async function readFieldsInto(target, path, imageUrl, title) {
     buildRows: result => ocrRows(result, target),
   });
   if (chosen && Object.keys(chosen).length) applyOcrValues(target, chosen);
+}
+
+// ── «الكتب المرتبطة»: incoming and outgoing archive documents linked to this employee ──
+const LINKED_FILTERS = [["all", "الكل"], ["general", "الوارد"], ["outgoing", "الصادر"]];
+
+async function loadLinkedDocs(emp) {
+  let docs;
+  try {
+    const [general, outgoing] = await Promise.all([api.listGeneralDocs(), api.listOutgoingDocs()]);
+    const linked = (list, kind) => (list ?? []).filter(d => (d.employee_ids ?? []).includes(emp.id)).map(d => ({ ...d, kind }));
+    docs = [...linked(general, "general"), ...linked(outgoing, "outgoing")]
+      .sort((a, b) => String(b.issue_date ?? "").localeCompare(String(a.issue_date ?? "")));
+  } catch (error) {
+    const box = document.getElementById("emp-linked-docs");
+    if (box) box.innerHTML = `<p class="emp-linked-empty">تعذر تحميل الكتب المرتبطة</p>`;
+    return;
+  }
+  const badge = document.querySelector('.emp-tab-count[data-count-for="linked"]');
+  if (badge) { badge.textContent = docs.length; badge.hidden = docs.length === 0; }
+  const box = document.getElementById("emp-linked-docs");
+  if (box) renderLinkedDocs(box, docs);
+}
+
+function renderLinkedDocs(box, docs) {
+  const counts = { all: docs.length, general: docs.filter(d => d.kind === "general").length, outgoing: docs.filter(d => d.kind === "outgoing").length };
+  const shown = _linkedFilter === "all" ? docs : docs.filter(d => d.kind === _linkedFilter);
+  const icon = kind => kind === "outgoing"
+    ? `<svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>`
+    : `<svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg>`;
+  box.innerHTML = `
+    <div class="emp-linked-head">
+      <p class="emp-linked-intro">الكتب والأوامر الإدارية من أرشيف الوثائق التي رُبطت بهذا الموظف.</p>
+      <div class="emp-linked-filters" role="tablist">
+        ${LINKED_FILTERS.map(([id, label]) => `<button type="button" class="emp-linked-filter${_linkedFilter === id ? " is-active" : ""}" data-filter="${id}" role="tab" aria-selected="${_linkedFilter === id}">${label}<span>${counts[id]}</span></button>`).join("")}
+      </div>
+    </div>
+    ${shown.length ? `<div class="emp-linked-list">${shown.map(d => {
+      const others = (d.employee_ids?.length ?? 1) - 1;
+      const files = d.attachment_paths?.length ?? 0;
+      return `<button type="button" class="emp-linked-row" data-kind="${d.kind}" data-id="${d.id}" title="فتح الوثيقة في الأرشيف">
+        <span class="emp-linked-icon is-${d.kind}">${icon(d.kind)}</span>
+        <span class="emp-linked-main">
+          <span class="emp-linked-subject">${escHtml(d.issuer || d.title || "بدون موضوع")}${d.hr_effect_type ? `<span class="emp-linked-tag">${escHtml(d.hr_effect_type)}</span>` : ""}</span>
+          <span class="emp-linked-meta">${[d.kind === "outgoing" ? "صادر" : "وارد", escHtml(d.doc_type || (d.is_internal_memo ? "مذكرة داخلية" : "")), d.title ? escHtml(d.title) : "", d.doc_count ? `العدد <span dir="ltr">${escHtml(d.doc_count)}</span>` : ""].filter(Boolean).join(" · ")}</span>
+        </span>
+        <span class="emp-linked-side">
+          <span class="emp-linked-date" dir="ltr">${escHtml(d.issue_date ?? "")}</span>
+          <span class="emp-linked-extra">${files ? `📎 ${files}` : ""}${others > 0 ? `<span>${others === 1 ? "ومعه موظف آخر" : `ومعه ${others} موظفين آخرين`}</span>` : ""}</span>
+        </span>
+      </button>`;
+    }).join("")}</div>`
+    : `<div class="emp-linked-empty">
+        <p style="font-weight:600;color:var(--ui-text)">${docs.length ? "لا توجد كتب في هذا التصنيف" : "لا توجد كتب مرتبطة بهذا الموظف حتى الآن"}</p>
+        <p>لربط كتاب، افتحه في «أرشيف الوثائق» وأضف اسم الموظف في قسم الموظفين المرتبطين.</p>
+      </div>`}`;
+  box.querySelectorAll(".emp-linked-filter").forEach(button => button.addEventListener("click", () => {
+    _linkedFilter = button.dataset.filter;
+    renderLinkedDocs(box, docs);
+  }));
+  box.querySelectorAll(".emp-linked-row").forEach(row => row.addEventListener("click", async () => {
+    if (!_navigateTo || !(await confirmLeavePanel())) return;
+    _navigateTo("documents", { archiveTab: row.dataset.kind, editDocId: Number(row.dataset.id) });
+  }));
 }

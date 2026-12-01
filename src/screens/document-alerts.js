@@ -182,7 +182,7 @@ function remainingLabel(alert) {
 
 // The same outlined pills as the employee file: red for expired, amber within a week.
 export function alertBadge(alert) {
-  const cls = alert.expired ? "emp-pill bad" : alert.days <= 7 ? "emp-pill warn" : "badge badge-gray";
+  const cls = alert.expired ? "emp-pill bad" : "emp-pill warn";
   return `<span class="${cls}">${remainingLabel(alert)}</span>`;
 }
 

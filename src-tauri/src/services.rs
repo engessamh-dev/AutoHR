@@ -293,7 +293,13 @@ pub struct GeneralDoc {
     pub notes: Option<String>,
     pub file_path: Option<String>, pub created_at: Option<String>,
     pub employee_ids: Vec<i64>, pub employee_names: Vec<String>,
+    /// Employees deleted from the system while linked to this document, by name.
+    #[serde(default)]
+    pub deleted_employee_names: Vec<String>,
     pub attachment_paths: Vec<String>,
+    /// A readable name per attachment: the one given with «إعادة تسمية», else the uploaded file's name.
+    #[serde(default)]
+    pub attachment_names: std::collections::BTreeMap<String, String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -1806,6 +1812,11 @@ pub fn delete_employee(conn: &Connection, id: i64, username: &str) -> AppResult<
     let name: String = conn.query_row("SELECT full_name FROM employees WHERE id=?1", params![id], |r| r.get(0))
         .unwrap_or_default();
     let details = audit_details(conn, Some("employee"), Some(id), None);
+    // The archive documents linked to this employee keep the name, shown as «موظف محذوف».
+    conn.execute("INSERT INTO general_doc_deleted_employees(general_doc_id,employee_name)
+                  SELECT general_doc_id,?2 FROM general_doc_employees WHERE employee_id=?1", params![id, name])?;
+    conn.execute("INSERT INTO outgoing_doc_deleted_employees(outgoing_doc_id,employee_name)
+                  SELECT outgoing_doc_id,?2 FROM outgoing_doc_employees WHERE employee_id=?1", params![id, name])?;
     conn.execute("DELETE FROM employees WHERE id=?1", params![id])?;
     if conn.changes() == 0 { return Err(AppError::NotFound); }
     crate::scanner::remove_metadata_prefix(conn,&format!("Files/Employees/{id}/"))?;
@@ -1920,7 +1931,14 @@ fn add_general_doc_employees(conn: &Connection, doc: &mut GeneralDoc) -> AppResu
         .collect::<rusqlite::Result<Vec<_>>>()?;
     doc.employee_ids = linked.iter().map(|(id, _)| *id).collect();
     doc.employee_names = linked.into_iter().map(|(_, name)| name).collect();
+    doc.deleted_employee_names = deleted_employee_names(conn, "general_doc_deleted_employees", "general_doc_id", doc.id)?;
     Ok(())
+}
+
+fn deleted_employee_names(conn: &Connection, table: &str, key: &str, doc_id: i64) -> AppResult<Vec<String>> {
+    let mut stmt = conn.prepare(&format!("SELECT employee_name FROM {table} WHERE {key}=?1 ORDER BY employee_name"))?;
+    let names = stmt.query_map(params![doc_id], |r| r.get(0))?.collect::<rusqlite::Result<Vec<String>>>()?;
+    Ok(names)
 }
 
 fn replace_general_doc_employees(conn: &Connection, doc_id: i64, employee_ids: &[i64]) -> AppResult<()> {
@@ -1960,6 +1978,9 @@ fn validate_document_data(data: &GeneralDocData, outgoing: bool) -> AppResult<()
     if data.employee_ids.len() > 1000 {
         return Err(AppError::Validation("Too many linked employees".into()));
     }
+    if data.doc_type.as_deref().map_or(0, |kind| kind.trim().chars().count()) > DOC_KIND_MAX_CHARS {
+        return Err(AppError::Validation("اسم نوع الوثيقة طويل جدًا".into()));
+    }
     let effect_type = data.hr_effect_type.as_deref().unwrap_or("none");
     if !matches!(effect_type, "none" | "appreciation" | "penalty") {
         return Err(AppError::Validation("Invalid HR effect type".into()));
@@ -1971,12 +1992,41 @@ fn validate_document_data(data: &GeneralDocData, outgoing: bool) -> AppResult<()
 }
 
 fn add_general_doc_attachments(conn: &Connection, doc: &mut GeneralDoc) -> AppResult<()> {
-    let mut stmt = conn.prepare(
-        "SELECT file_path FROM general_doc_attachments WHERE general_doc_id=?1 ORDER BY sort_order,id"
-    )?;
-    doc.attachment_paths = stmt.query_map(params![doc.id], |r| r.get(0))?
+    load_doc_attachments(conn, "general_doc_attachments", "general_doc_id", doc)
+}
+
+/// The document's attachments in order, with a readable name for each where one is known.
+fn load_doc_attachments(conn: &Connection, table: &str, key: &str, doc: &mut GeneralDoc) -> AppResult<()> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT a.file_path, COALESCE(NULLIF(TRIM(a.label),''), m.original_name)
+         FROM {table} a LEFT JOIN document_metadata m ON m.stored_path=a.file_path
+         WHERE a.{key}=?1 ORDER BY a.sort_order,a.id"))?;
+    let rows = stmt.query_map(params![doc.id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?)))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
+    doc.attachment_names = rows.iter().filter_map(|(path, name)| name.clone().map(|name| (path.clone(), name))).collect();
+    doc.attachment_paths = rows.into_iter().map(|(path, _)| path).collect();
     Ok(())
+}
+
+/// «إعادة تسمية» in the attachments panel: the name shown and used when downloading.
+/// The stored file keeps its own name.
+pub fn rename_doc_attachment(conn: &Connection, user: &str, archive: &str, doc_id: i64, relative_path: &str, name: &str) -> AppResult<String> {
+    assert_permission(conn, user, "documents.manage")?;
+    let (table, key, entity) = match archive {
+        "general" => ("general_doc_attachments", "general_doc_id", "general_doc"),
+        "outgoing" => ("outgoing_doc_attachments", "outgoing_doc_id", "outgoing_doc"),
+        _ => return Err(AppError::Validation("Invalid archive".into())),
+    };
+    let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
+    if name.is_empty() { return Err(AppError::Validation("اكتب اسمًا للمرفق".into())); }
+    if name.chars().count() > 120 { return Err(AppError::Validation("اسم المرفق طويل جدًا".into())); }
+    if name.chars().any(|c| matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') || c.is_control()) {
+        return Err(AppError::Validation("لا يمكن أن يحتوي اسم المرفق على الرموز / \\ : * ? \" < > |".into()));
+    }
+    conn.execute(&format!("UPDATE {table} SET label=?1 WHERE {key}=?2 AND file_path=?3"), params![name, doc_id, relative_path])?;
+    if conn.changes() == 0 { return Err(AppError::NotFound); }
+    log_activity(conn, user, "RENAME_DOC_ATTACHMENT", Some(entity), Some(doc_id), Some(&name), None);
+    Ok(name)
 }
 
 pub fn list_general_docs(conn: &Connection) -> AppResult<Vec<GeneralDoc>> {
@@ -1993,7 +2043,7 @@ pub fn list_general_docs(conn: &Connection) -> AppResult<Vec<GeneralDoc>> {
         hr_affects_promotion:r.get::<_, i64>(10)? == 1,hr_affects_allowance:r.get::<_, i64>(11)? == 1,
         hr_effect_months:r.get(12)?,hr_effect_days:r.get(13)?,
         notes:r.get(14)?,file_path:r.get(15)?,created_at:r.get(16)?,
-        employee_ids:Vec::new(),employee_names:Vec::new(),attachment_paths:Vec::new(),
+        employee_ids:Vec::new(),employee_names:Vec::new(),deleted_employee_names:Vec::new(),attachment_names:Default::default(),attachment_paths:Vec::new(),
     }))?.collect::<rusqlite::Result<_>>()?;
     for doc in &mut result {
         add_general_doc_employees(conn, &mut *doc)?;
@@ -2014,7 +2064,7 @@ fn get_general_doc(conn: &Connection, id: i64) -> AppResult<GeneralDoc> {
             hr_affects_promotion:r.get::<_, i64>(10)? == 1,hr_affects_allowance:r.get::<_, i64>(11)? == 1,
             hr_effect_months:r.get(12)?,hr_effect_days:r.get(13)?,
             notes:r.get(14)?,file_path:r.get(15)?,created_at:r.get(16)?,
-            employee_ids:Vec::new(),employee_names:Vec::new(),attachment_paths:Vec::new() }))
+            employee_ids:Vec::new(),employee_names:Vec::new(),deleted_employee_names:Vec::new(),attachment_names:Default::default(),attachment_paths:Vec::new() }))
         .map_err(|_| AppError::NotFound)?;
     add_general_doc_employees(conn, &mut doc)?;
     add_general_doc_attachments(conn, &mut doc)?;
@@ -2025,9 +2075,9 @@ pub fn create_general_doc(conn: &Connection, data: &GeneralDocData, username: &s
     assert_permission(conn, username, "documents.manage")?;
     validate_document_data(data, false)?;
     let tx = conn.unchecked_transaction()?;
-    tx.execute("INSERT INTO general_docs(title,doc_type,doc_number,issue_date,issuer,doc_count,margin,is_internal_memo,hr_effect_type,hr_affects_promotion,hr_affects_allowance,hr_effect_months,hr_effect_days,notes) VALUES(?1,NULL,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)",
+    tx.execute("INSERT INTO general_docs(title,doc_type,doc_number,issue_date,issuer,doc_count,margin,is_internal_memo,hr_effect_type,hr_affects_promotion,hr_affects_allowance,hr_effect_months,hr_effect_days,notes) VALUES(?1,?14,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)",
         params![data.title.trim(),data.doc_number,data.issue_date,data.issuer,data.doc_count,data.margin,data.is_internal_memo,
-            data.hr_effect_type.as_deref().unwrap_or("none"),data.hr_affects_promotion,data.hr_affects_allowance,data.hr_effect_months,data.hr_effect_days,data.notes])?;
+            data.hr_effect_type.as_deref().unwrap_or("none"),data.hr_affects_promotion,data.hr_affects_allowance,data.hr_effect_months,data.hr_effect_days,data.notes,doc_kind_value(data)])?;
     let id = tx.last_insert_rowid();
     replace_general_doc_employees(&tx, id, &data.employee_ids)?;
     log_activity(&tx, username, "CREATE_DOC", Some("general_doc"), Some(id), Some(data.title.trim()), None);
@@ -2045,9 +2095,9 @@ pub fn update_general_doc(conn: &Connection, id: i64, data: &GeneralDocData, use
     let tx = conn.unchecked_transaction()?;
     // The HR effect fields are no longer edited from the UI. They are intentionally left out of
     // this UPDATE so that values already stored on existing documents are preserved.
-    tx.execute("UPDATE general_docs SET title=?1,doc_type=NULL,doc_number=?2,issue_date=?3,issuer=?4,doc_count=?5,margin=?6,is_internal_memo=?7,notes=?8,updated_at=datetime('now') WHERE id=?9",
+    tx.execute("UPDATE general_docs SET title=?1,doc_type=?10,doc_number=?2,issue_date=?3,issuer=?4,doc_count=?5,margin=?6,is_internal_memo=?7,notes=?8,updated_at=datetime('now') WHERE id=?9",
         params![data.title.trim(),data.doc_number,data.issue_date,data.issuer,data.doc_count,data.margin,data.is_internal_memo,
-            data.notes,id])?;
+            data.notes,id,doc_kind_value(data)])?;
     if tx.changes() == 0 { return Err(AppError::NotFound); }
     replace_general_doc_employees(&tx, id, &data.employee_ids)?;
     let after = get_general_doc(&tx, id)?;
@@ -2173,12 +2223,9 @@ fn add_outgoing_doc_details(conn: &Connection, doc: &mut GeneralDoc) -> AppResul
         .collect::<rusqlite::Result<Vec<_>>>()?;
     doc.employee_ids = linked.iter().map(|(id, _)| *id).collect();
     doc.employee_names = linked.into_iter().map(|(_, name)| name).collect();
+    doc.deleted_employee_names = deleted_employee_names(conn, "outgoing_doc_deleted_employees", "outgoing_doc_id", doc.id)?;
 
-    let mut attachment_stmt = conn.prepare(
-        "SELECT file_path FROM outgoing_doc_attachments WHERE outgoing_doc_id=?1 ORDER BY sort_order,id"
-    )?;
-    doc.attachment_paths = attachment_stmt.query_map(params![doc.id], |r| r.get(0))?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
+    load_doc_attachments(conn, "outgoing_doc_attachments", "outgoing_doc_id", doc)?;
     Ok(())
 }
 
@@ -2207,7 +2254,7 @@ pub fn list_outgoing_docs(conn: &Connection) -> AppResult<Vec<GeneralDoc>> {
         is_internal_memo:r.get(8)?,hr_effect_type:Some("none".into()),
         hr_affects_promotion:false,hr_affects_allowance:false,hr_effect_months:0,hr_effect_days:0,
         notes:r.get(9)?,file_path:None,created_at:r.get(10)?,
-        employee_ids:Vec::new(),employee_names:Vec::new(),attachment_paths:Vec::new(),
+        employee_ids:Vec::new(),employee_names:Vec::new(),deleted_employee_names:Vec::new(),attachment_names:Default::default(),attachment_paths:Vec::new(),
     }))?.collect::<rusqlite::Result<_>>()?;
     for doc in &mut result { add_outgoing_doc_details(conn, &mut *doc)?; }
     Ok(result)
@@ -2222,7 +2269,7 @@ fn get_outgoing_doc(conn: &Connection, id: i64) -> AppResult<GeneralDoc> {
             is_internal_memo:r.get(8)?,hr_effect_type:Some("none".into()),
             hr_affects_promotion:false,hr_affects_allowance:false,hr_effect_months:0,hr_effect_days:0,
             notes:r.get(9)?,file_path:None,created_at:r.get(10)?,
-            employee_ids:Vec::new(),employee_names:Vec::new(),attachment_paths:Vec::new(),
+            employee_ids:Vec::new(),employee_names:Vec::new(),deleted_employee_names:Vec::new(),attachment_names:Default::default(),attachment_paths:Vec::new(),
         })
     ).map_err(|_| AppError::NotFound)?;
     add_outgoing_doc_details(conn, &mut doc)?;
@@ -2234,8 +2281,8 @@ pub fn create_outgoing_doc(conn: &Connection, data: &GeneralDocData, username: &
     validate_document_data(data, true)?;
     let tx = conn.unchecked_transaction()?;
     tx.execute(
-        "INSERT INTO outgoing_docs(title,doc_type,doc_number,issue_date,issuer,doc_count,margin,is_internal_memo,notes) VALUES(?1,NULL,?2,?3,?4,?5,?6,?7,?8)",
-        params![data.title.trim(),data.doc_number,data.issue_date,data.issuer,data.doc_count,data.margin,data.is_internal_memo,data.notes],
+        "INSERT INTO outgoing_docs(title,doc_type,doc_number,issue_date,issuer,doc_count,margin,is_internal_memo,notes) VALUES(?1,?9,?2,?3,?4,?5,?6,?7,?8)",
+        params![data.title.trim(),data.doc_number,data.issue_date,data.issuer,data.doc_count,data.margin,data.is_internal_memo,data.notes,doc_kind_value(data)],
     )?;
     let id = tx.last_insert_rowid();
     replace_outgoing_doc_employees(&tx, id, &data.employee_ids)?;
@@ -2250,8 +2297,8 @@ pub fn update_outgoing_doc(conn: &Connection, id: i64, data: &GeneralDocData, us
     let before = get_outgoing_doc(conn, id).ok().and_then(|d| serde_json::to_value(d).ok()).unwrap_or_default();
     let tx = conn.unchecked_transaction()?;
     tx.execute(
-        "UPDATE outgoing_docs SET title=?1,doc_type=NULL,doc_number=?2,issue_date=?3,issuer=?4,doc_count=?5,margin=?6,is_internal_memo=?7,notes=?8,updated_at=datetime('now') WHERE id=?9",
-        params![data.title.trim(),data.doc_number,data.issue_date,data.issuer,data.doc_count,data.margin,data.is_internal_memo,data.notes,id],
+        "UPDATE outgoing_docs SET title=?1,doc_type=?10,doc_number=?2,issue_date=?3,issuer=?4,doc_count=?5,margin=?6,is_internal_memo=?7,notes=?8,updated_at=datetime('now') WHERE id=?9",
+        params![data.title.trim(),data.doc_number,data.issue_date,data.issuer,data.doc_count,data.margin,data.is_internal_memo,data.notes,id,doc_kind_value(data)],
     )?;
     if tx.changes() == 0 { return Err(AppError::NotFound); }
     replace_outgoing_doc_employees(&tx, id, &data.employee_ids)?;
@@ -3969,6 +4016,87 @@ pub fn inspect_backup(source_path: &str, password: &str) -> AppResult<BackupSumm
     })
 }
 
+// ── «نوع الوثيقة»: a shared list managed from the document form ─────────────────────────
+
+const DOC_KIND_MAX_CHARS: usize = 60;
+const DOC_KIND_COLORS: &[&str] = &["blue", "violet", "green", "amber", "red", "pink", "teal", "slate"];
+const INTERNAL_MEMO_KIND: &str = "مذكرة داخلية";
+
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
+pub struct DocKind {
+    pub name: String,
+    pub color: String,
+    #[serde(default)]
+    pub hidden: bool,
+    /// Set by the screen when a kind is renamed, so the documents follow; never stored.
+    #[serde(default, skip_serializing)]
+    pub previous_name: Option<String>,
+}
+
+fn default_doc_kinds() -> Vec<DocKind> {
+    [("كتاب رسمي", "blue"), (INTERNAL_MEMO_KIND, "violet"), ("تعميم", "green"), ("أمر إداري", "amber")]
+        .into_iter().map(|(name, color)| DocKind { name: name.into(), color: color.into(), hidden: false, previous_name: None }).collect()
+}
+
+/// The kind to store on a document: its trimmed name, or nothing.
+fn doc_kind_value(data: &GeneralDocData) -> Option<String> {
+    data.doc_type.as_deref().map(str::trim).filter(|kind| !kind.is_empty()).map(str::to_string)
+}
+
+pub fn get_document_kinds(conn: &Connection) -> AppResult<Vec<DocKind>> {
+    let value: String = conn.query_row("SELECT value FROM app_settings WHERE key='document_kinds'", [], |r| r.get(0))
+        .unwrap_or_default();
+    let kinds: Vec<DocKind> = serde_json::from_str(&value).unwrap_or_default();
+    Ok(if kinds.is_empty() { default_doc_kinds() } else { kinds })
+}
+
+/// Saves the list. A renamed kind renames it on every document; a kind still used by documents
+/// cannot be removed (it can be hidden instead).
+pub fn set_document_kinds(conn: &Connection, user: &str, kinds: &[DocKind]) -> AppResult<Vec<DocKind>> {
+    assert_permission(conn, user, "documents.manage")?;
+    let mut cleaned: Vec<DocKind> = Vec::new();
+    for kind in kinds {
+        let name = kind.name.trim().to_string();
+        if name.is_empty() { return Err(AppError::Validation("اكتب اسمًا لكل نوع".into())); }
+        if name.chars().count() > DOC_KIND_MAX_CHARS { return Err(AppError::Validation("اسم نوع الوثيقة طويل جدًا".into())); }
+        if cleaned.iter().any(|other| other.name == name) { return Err(AppError::Validation(format!("يوجد نوعان باسم «{name}»"))); }
+        let color = if DOC_KIND_COLORS.contains(&kind.color.as_str()) { kind.color.clone() } else { "slate".into() };
+        let previous_name = kind.previous_name.as_deref().map(str::trim).filter(|old| !old.is_empty() && *old != name).map(str::to_string);
+        cleaned.push(DocKind { name, color, hidden: kind.hidden, previous_name });
+    }
+    if cleaned.is_empty() || cleaned.len() > 50 { return Err(AppError::Validation("عدد أنواع الوثائق غير صالح".into())); }
+    if cleaned.iter().all(|kind| kind.hidden) { return Err(AppError::Validation("يجب أن يبقى نوع واحد ظاهر على الأقل".into())); }
+
+    let before = get_document_kinds(conn)?;
+    let tx = conn.unchecked_transaction()?;
+    for kind in &cleaned {
+        let Some(old) = kind.previous_name.as_deref() else { continue };
+        for table in ["general_docs", "outgoing_docs"] {
+            tx.execute(&format!("UPDATE {table} SET doc_type=?1 WHERE doc_type=?2"), params![kind.name, old])?;
+            // Documents from before kinds were stored only had the internal-memo tick.
+            if old == INTERNAL_MEMO_KIND {
+                tx.execute(&format!("UPDATE {table} SET doc_type=?1 WHERE doc_type IS NULL AND is_internal_memo=1"), params![kind.name])?;
+            }
+        }
+    }
+    let kept: Vec<&str> = cleaned.iter().flat_map(|kind| [Some(kind.name.as_str()), kind.previous_name.as_deref()]).flatten().collect();
+    for removed in before.iter().filter(|kind| !kept.contains(&kind.name.as_str())) {
+        let used: i64 = tx.query_row(
+            "SELECT (SELECT COUNT(*) FROM general_docs WHERE doc_type=?1) + (SELECT COUNT(*) FROM outgoing_docs WHERE doc_type=?1)",
+            params![removed.name], |r| r.get(0))?;
+        if used > 0 {
+            return Err(AppError::Validation(format!("النوع «{}» مستخدم في {used} وثيقة، فلا يمكن حذفه. يمكنك إخفاؤه بدلًا من ذلك.", removed.name)));
+        }
+    }
+    let stored: Vec<DocKind> = cleaned.iter().map(|kind| DocKind { previous_name: None, ..kind.clone() }).collect();
+    let json = serde_json::to_string(&stored).map_err(|e| AppError::Other(e.to_string()))?;
+    tx.execute("INSERT INTO app_settings(key,value) VALUES('document_kinds',?1)
+        ON CONFLICT(key) DO UPDATE SET value=excluded.value", params![json])?;
+    log_activity(&tx, user, "UPDATE_DOCUMENT_KINDS", Some("settings"), None, Some("document_kinds"), None);
+    tx.commit()?;
+    Ok(stored)
+}
+
 pub fn get_document_types(conn: &Connection) -> AppResult<Vec<String>> {
     let val: String = conn.query_row(
         "SELECT value FROM app_settings WHERE key='document_types'", [], |r| r.get(0)
@@ -4696,5 +4824,101 @@ mod family_vehicle_row_tests {
         let saved = create_employee(&conn, &data(serde_json::json!({ "vehicle_plate": "111", "vehicle_annual_expiry_date": "2020-01-01" })), "rowadmin").unwrap();
         let old: Option<String> = conn.query_row("SELECT COALESCE(vehicle_plate,vehicle_annual_expiry_date) FROM employees WHERE id=?1", [saved.id], |r| r.get(0)).unwrap();
         assert_eq!(old, None);
+    }
+}
+
+#[cfg(test)]
+mod document_kind_tests {
+    use super::*;
+
+    fn setup() -> Connection {
+        let conn = Connection::open_in_memory().unwrap();
+        crate::db::initialize_test(&conn).unwrap();
+        conn.execute(
+            "INSERT INTO users(username,password,role) VALUES('kindadmin',?1,'system_admin')",
+            params![hash_password("admin-password").unwrap()],
+        ).unwrap();
+        conn
+    }
+
+    fn doc(kind: Option<&str>, employees: Vec<i64>) -> GeneralDocData {
+        GeneralDocData {
+            title: "قسم تجريبي".into(), doc_type: kind.map(Into::into), doc_number: None, issue_date: Some("2026-12-01".into()),
+            issuer: Some("موضوع تجريبي".into()), doc_count: Some("1".into()), margin: None, is_internal_memo: false,
+            hr_effect_type: None, hr_affects_promotion: false, hr_affects_allowance: false,
+            hr_effect_months: 0, hr_effect_days: 0, notes: None, employee_ids: employees,
+        }
+    }
+
+    fn kind(name: &str, previous: Option<&str>) -> DocKind {
+        DocKind { name: name.into(), color: "blue".into(), hidden: false, previous_name: previous.map(Into::into) }
+    }
+
+    #[test]
+    fn kinds_default_then_save_and_documents_keep_their_kind() {
+        let conn = setup();
+        assert_eq!(get_document_kinds(&conn).unwrap().len(), 4);
+        let created = create_general_doc(&conn, &doc(Some(" أمر إداري "), vec![]), "kindadmin").unwrap();
+        assert_eq!(created.doc_type.as_deref(), Some("أمر إداري"));
+        let saved = set_document_kinds(&conn, "kindadmin", &[kind("كتاب رسمي", None), kind("أمر إداري", None), kind("كتاب شكر", None)]).unwrap();
+        assert_eq!(saved.iter().map(|k| k.name.as_str()).collect::<Vec<_>>(), vec!["كتاب رسمي", "أمر إداري", "كتاب شكر"]);
+        assert_eq!(get_document_kinds(&conn).unwrap(), saved);
+    }
+
+    #[test]
+    fn renaming_a_kind_renames_it_on_documents_including_old_memos() {
+        let conn = setup();
+        let id = create_general_doc(&conn, &doc(Some("مذكرة داخلية"), vec![]), "kindadmin").unwrap().id;
+        conn.execute("INSERT INTO outgoing_docs(title,is_internal_memo) VALUES('قديم',1)", []).unwrap();
+        let old_out = conn.last_insert_rowid();
+        set_document_kinds(&conn, "kindadmin", &[kind("كتاب رسمي", None), kind("مذكرة", Some("مذكرة داخلية"))]).unwrap();
+        assert_eq!(get_general_doc(&conn, id).unwrap().doc_type.as_deref(), Some("مذكرة"));
+        let out: Option<String> = conn.query_row("SELECT doc_type FROM outgoing_docs WHERE id=?1", params![old_out], |r| r.get(0)).unwrap();
+        assert_eq!(out.as_deref(), Some("مذكرة"));
+    }
+
+    #[test]
+    fn a_used_kind_cannot_be_removed_and_one_kind_must_stay_visible() {
+        let conn = setup();
+        create_general_doc(&conn, &doc(Some("تعميم"), vec![]), "kindadmin").unwrap();
+        assert!(set_document_kinds(&conn, "kindadmin", &[kind("كتاب رسمي", None)]).is_err());
+        let mut hidden = kind("كتاب رسمي", None);
+        hidden.hidden = true;
+        assert!(set_document_kinds(&conn, "kindadmin", &[hidden]).is_err());
+        assert!(set_document_kinds(&conn, "kindadmin", &[kind("أ", None), kind("أ", None)]).is_err());
+        let mut hidden_used = kind("تعميم", None);
+        hidden_used.hidden = true;
+        set_document_kinds(&conn, "kindadmin", &[kind("كتاب رسمي", None), hidden_used]).unwrap();
+    }
+
+    #[test]
+    fn attachments_show_their_original_or_given_name() {
+        let conn = setup();
+        let id = create_general_doc(&conn, &doc(None, vec![]), "kindadmin").unwrap().id;
+        conn.execute("INSERT INTO general_doc_attachments(general_doc_id,file_path,sort_order) VALUES(?1,'Files/GeneralDocs/1/abc.pdf',1)", params![id]).unwrap();
+        conn.execute("INSERT INTO general_doc_attachments(general_doc_id,file_path,sort_order) VALUES(?1,'Files/GeneralDocs/1/def.jpg',2)", params![id]).unwrap();
+        conn.execute("INSERT INTO document_metadata(stored_path,original_name,mime_type,size_bytes) VALUES('Files/GeneralDocs/1/abc.pdf','كتاب الترفيع.pdf','application/pdf',10)", []).unwrap();
+        let before = get_general_doc(&conn, id).unwrap();
+        assert_eq!(before.attachment_names.get("Files/GeneralDocs/1/abc.pdf").map(String::as_str), Some("كتاب الترفيع.pdf"));
+        assert!(!before.attachment_names.contains_key("Files/GeneralDocs/1/def.jpg"));
+        assert_eq!(rename_doc_attachment(&conn, "kindadmin", "general", id, "Files/GeneralDocs/1/def.jpg", "  صفحة   التوقيع ").unwrap(), "صفحة التوقيع");
+        let after = get_general_doc(&conn, id).unwrap();
+        assert_eq!(after.attachment_names.get("Files/GeneralDocs/1/def.jpg").map(String::as_str), Some("صفحة التوقيع"));
+        assert!(rename_doc_attachment(&conn, "kindadmin", "general", id, "Files/GeneralDocs/1/def.jpg", "a/b").is_err());
+        assert!(rename_doc_attachment(&conn, "kindadmin", "general", id, "Files/GeneralDocs/1/none.jpg", "x").is_err());
+        assert!(rename_doc_attachment(&conn, "kindadmin", "other", id, "Files/GeneralDocs/1/def.jpg", "x").is_err());
+    }
+
+    #[test]
+    fn a_deleted_employee_stays_named_on_linked_documents() {
+        let conn = setup();
+        conn.execute("INSERT INTO employees(full_name) VALUES('موظف تجريبي')", []).unwrap();
+        let emp = conn.last_insert_rowid();
+        let id = create_general_doc(&conn, &doc(None, vec![emp]), "kindadmin").unwrap().id;
+        assert_eq!(get_general_doc(&conn, id).unwrap().employee_ids, vec![emp]);
+        delete_employee(&conn, emp, "kindadmin").unwrap();
+        let after = get_general_doc(&conn, id).unwrap();
+        assert!(after.employee_ids.is_empty());
+        assert_eq!(after.deleted_employee_names, vec!["موظف تجريبي".to_string()]);
     }
 }

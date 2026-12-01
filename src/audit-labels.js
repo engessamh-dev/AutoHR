@@ -54,6 +54,8 @@ export const ACTIONS = {
   UPDATE_OUTGOING_DOC: A("تعديل وثيقة صادرة", "الأرشيف"),
   DELETE_OUTGOING_DOC: A("حذف وثيقة صادرة", "الأرشيف"),
   UPDATE_DOCUMENT_TYPES: A("تعديل قائمة المواضيع", "الأرشيف"),
+  UPDATE_DOCUMENT_KINDS: A("تعديل أنواع الوثائق", "الأرشيف"),
+  RENAME_DOC_ATTACHMENT: A("إعادة تسمية مرفق", "الأرشيف"),
 
   VIEW_DOCUMENT: A("معاينة", "المعاينة والطباعة والتصدير"),
   PRINT_DOCUMENT: A("طباعة", "المعاينة والطباعة والتصدير"),

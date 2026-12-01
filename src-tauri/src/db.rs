@@ -174,11 +174,12 @@ pub fn db_path() -> PathBuf {
 /// * 6 — residence address parts; places (districts, sub-districts) added by users.
 /// * 13 — `file_hashes`: the SHA-256 of every stored attachment, for the duplicate-upload warning.
 /// * 14 — «جد الأب» name part; unconfirmed names split again (`names::upgrade_to_v14`, `name_parts_history`).
+/// * 15 — names of deleted employees kept on linked documents; attachment names (`label`).
 ///
 /// To change the schema later: bump this constant and add an `if from < N { ... }` step in
 /// `upgrade()`. Every upgrade of an existing database runs only after a verified
 /// pre-upgrade snapshot exists, and the snapshot is restored automatically if a step fails.
-pub const SCHEMA_VERSION: i64 = 14;
+pub const SCHEMA_VERSION: i64 = 15;
 
 #[derive(Debug)]
 pub enum OpenError {
@@ -316,7 +317,10 @@ fn upgrade(conn: &Connection, from: i64) -> SqlResult<()> {
     if from < 14 {
         crate::names::upgrade_to_v14(conn)?;
     }
-    // Future steps go here, for example: if from < 15 { ... }
+    if from < 15 {
+        upgrade_to_v15(conn)?;
+    }
+    // Future steps go here, for example: if from < 16 { ... }
     #[cfg(test)]
     if FAIL_UPGRADE.with(|flag| flag.get()) {
         return Err(rusqlite::Error::InvalidQuery);
@@ -328,6 +332,25 @@ fn upgrade(conn: &Connection, from: i64) -> SqlResult<()> {
         ));
     }
     conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+    Ok(())
+}
+
+/// v15: a deleted employee's name stays on the documents linked to them («موظف محذوف»), and an
+/// attachment can carry the name given to it with «إعادة تسمية».
+fn upgrade_to_v15(conn: &Connection) -> SqlResult<()> {
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS general_doc_deleted_employees (
+           general_doc_id INTEGER NOT NULL REFERENCES general_docs(id) ON DELETE CASCADE,
+           employee_name TEXT NOT NULL
+         );
+         CREATE TABLE IF NOT EXISTS outgoing_doc_deleted_employees (
+           outgoing_doc_id INTEGER NOT NULL REFERENCES outgoing_docs(id) ON DELETE CASCADE,
+           employee_name TEXT NOT NULL
+         );",
+    )?;
+    for table in ["general_doc_attachments", "outgoing_doc_attachments"] {
+        add_column_if_missing(conn, table, "label", "TEXT")?;
+    }
     Ok(())
 }
 
@@ -847,6 +870,14 @@ fn migrate(conn: &Connection) -> SqlResult<()> {
           employee_id INTEGER NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
           PRIMARY KEY (outgoing_doc_id, employee_id)
         );
+        CREATE TABLE IF NOT EXISTS general_doc_deleted_employees (
+          general_doc_id INTEGER NOT NULL REFERENCES general_docs(id) ON DELETE CASCADE,
+          employee_name TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS outgoing_doc_deleted_employees (
+          outgoing_doc_id INTEGER NOT NULL REFERENCES outgoing_docs(id) ON DELETE CASCADE,
+          employee_name TEXT NOT NULL
+        );
         CREATE TABLE IF NOT EXISTS outgoing_doc_attachments (
           id INTEGER PRIMARY KEY AUTOINCREMENT,
           outgoing_doc_id INTEGER NOT NULL REFERENCES outgoing_docs(id) ON DELETE CASCADE,
@@ -918,6 +949,10 @@ fn migrate(conn: &Connection) -> SqlResult<()> {
         };
         if !columns.iter().any(|column| column == "sort_order") {
             conn.execute(&format!("ALTER TABLE {table} ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0"), [])?;
+        }
+        // The name given with «إعادة تسمية» in the attachments panel.
+        if !columns.iter().any(|column| column == "label") {
+            conn.execute(&format!("ALTER TABLE {table} ADD COLUMN label TEXT"), [])?;
         }
         conn.execute(&format!("UPDATE {table} SET sort_order=id WHERE sort_order=0"), [])?;
     }
@@ -1532,5 +1567,44 @@ mod v12_tests {
         upgrade_to_v12(&conn).unwrap();
         let again: String = conn.query_row("SELECT value FROM app_settings WHERE key='admin_recovery_account'", [], |r| r.get(0)).unwrap();
         assert_eq!(bound, again);
+    }
+}
+
+#[cfg(test)]
+mod v15_tests {
+    use super::*;
+
+    fn has_column(conn: &Connection, table: &str, column: &str) -> bool {
+        conn.prepare(&format!("PRAGMA table_info({table})")).unwrap()
+            .query_map([], |r| r.get::<_, String>(1)).unwrap()
+            .filter_map(Result::ok).any(|c| c == column)
+    }
+
+    /// A database already at v14 (as on a machine that ran an earlier build) gets the
+    /// deleted-employee tables and attachment names, and its documents still load.
+    #[test]
+    fn v14_database_gains_deleted_employee_tables_and_attachment_names() {
+        let conn = Connection::open_in_memory().unwrap();
+        migrate_for_tests(&conn);
+        conn.execute_batch(
+            "INSERT INTO general_docs(title, issue_date) VALUES('قسم تجريبي', '2026-12-01');
+             DROP TABLE general_doc_deleted_employees;
+             DROP TABLE outgoing_doc_deleted_employees;
+             ALTER TABLE general_doc_attachments DROP COLUMN label;
+             ALTER TABLE outgoing_doc_attachments DROP COLUMN label;
+             PRAGMA user_version = 14;",
+        ).unwrap();
+        assert!(!has_column(&conn, "general_doc_attachments", "label"));
+        upgrade(&conn, 14).unwrap();
+        assert_eq!(schema_version(&conn).unwrap(), SCHEMA_VERSION);
+        for table in ["general_doc_attachments", "outgoing_doc_attachments"] {
+            assert!(has_column(&conn, table, "label"), "{table}");
+        }
+        for table in ["general_doc_deleted_employees", "outgoing_doc_deleted_employees"] {
+            assert!(has_column(&conn, table, "employee_name"), "{table}");
+        }
+        assert_eq!(crate::services::list_general_docs(&conn).unwrap().len(), 1);
+        // Running the step again changes nothing.
+        upgrade(&conn, 14).unwrap();
     }
 }

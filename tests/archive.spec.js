@@ -100,13 +100,13 @@ test("«الصادر» asks for the receiver and fills in this unit as the sende
   await page.evaluate(() => window.renderActual("outgoing"));
   await page.locator("#btn-add-first-doc").click();
   await expect(page.locator("#d-title")).toHaveValue("Test");
-  await expect(page.locator("#d-required-hint")).toContainText("إلى");
-  await expect(page.locator("#d-required-hint")).not.toContainText("الجهة المصدرة");
-  // The note is quiet until a required field is left empty.
-  await expect(page.locator("#d-required-hint")).not.toHaveClass(/is-error/);
+  // «إلى» (the receiver) is the required field here; the note is quiet until one is left empty.
+  await expect(page.locator("#d-required-hint")).toBeHidden();
   await page.locator("#d-number").focus();
   await page.locator("#d-count").focus();
   await expect(page.locator("#d-required-hint")).toHaveClass(/is-error/);
+  await expect(page.locator('[data-error-for="d-number"]')).toHaveText("هذا الحقل مطلوب");
+  await expect(page.locator('[data-error-for="d-title"]')).toHaveCount(0);
 });
 
 test("the list is sorted by issue date, newest first, and a header click sorts by that column", async ({ page }) => {

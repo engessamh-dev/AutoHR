@@ -1294,6 +1294,19 @@ async fn cmd_list_backups(state: State<'_, DbState>, sess: State<'_, SessionStat
     let user = session_user(&sess)?;
     set_document_types(&*state.conn()?, &user, &types)
 }
+#[tauri::command] fn cmd_rename_doc_attachment(state: State<DbState>, sess: State<SessionState>, archive: String, doc_id: i64, relative_path: String, name: String) -> Result<String, AppError> {
+    let user = session_user(&sess)?;
+    rename_doc_attachment(&*state.conn()?, &user, &archive, doc_id, &relative_path, &name)
+}
+#[tauri::command] fn cmd_get_document_kinds(state: State<DbState>, sess: State<SessionState>) -> Result<Vec<DocKind>, AppError> {
+    let conn = state.conn()?;
+    authorize(&conn, &sess, "documents.view")?;
+    get_document_kinds(&conn)
+}
+#[tauri::command] fn cmd_set_document_kinds(state: State<DbState>, sess: State<SessionState>, kinds: Vec<DocKind>) -> Result<Vec<DocKind>, AppError> {
+    let user = session_user(&sess)?;
+    set_document_kinds(&*state.conn()?, &user, &kinds)
+}
 #[tauri::command]
 async fn cmd_create_backup(window: Window, state: State<'_, DbState>, sess: State<'_, SessionState>, password: String) -> Result<String, AppError> {
     let user = {
@@ -1818,7 +1831,7 @@ pub fn run() {
             cmd_get_document_alert_rules, cmd_set_document_alert_rules,
             cmd_get_email_alert_settings, cmd_set_email_alert_settings, cmd_send_test_email, cmd_run_document_alert_emails,
             cmd_run_due_auto_backups, cmd_exit_app,
-            cmd_get_document_types, cmd_set_document_types,
+            cmd_get_document_types, cmd_set_document_types, cmd_get_document_kinds, cmd_set_document_kinds, cmd_rename_doc_attachment,
             cmd_inspect_backup, cmd_list_backups, cmd_last_full_export, cmd_get_job_lists, cmd_set_job_lists,
             cmd_create_backup, cmd_restore_backup, cmd_audit_document_view, cmd_audit_document_download, cmd_download_document,
             cmd_get_document_preview_path, cmd_read_document, cmd_print_document, cmd_print_employee_documents, cmd_save_report_xlsx, cmd_save_report_docx,
