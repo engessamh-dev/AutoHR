@@ -1412,3 +1412,18 @@ html[data-ui-scale] #app-shell { height: calc(100vh / var(--ui-scale)); }
 .kind-delete:disabled{opacity:.3;cursor:not-allowed}
 .doc-chip.is-deleted{background:transparent;border-style:dashed;color:var(--ui-text-muted);padding:3px 10px}
 .doc-chip-deleted{margin-inline-start:6px;font-size:10px;padding:0 6px;border-radius:999px;background:var(--ui-hover);color:var(--ui-text-faint)}
+
+/* «+ نوع جديد» right in the document form */
+.doc-kind-wrap{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.doc-kind-new-btn{padding:7px 12px;border-radius:8px;border:1px dashed var(--ui-line-strong);background:transparent;color:var(--ui-accent);font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap}
+.doc-kind-new-btn:hover,.doc-kind-new-btn[aria-expanded="true"]{border-color:var(--ui-accent);background:var(--ui-accent-soft)}
+.doc-kind-new-pop{position:absolute;z-index:60;top:calc(100% + 8px);right:0;width:280px;display:flex;flex-direction:column;gap:10px;padding:14px;border-radius:12px;background:var(--ui-surface);border:1px solid var(--ui-line-strong);box-shadow:0 16px 36px rgba(0,0,0,.3)}
+:root:not([data-theme="light"]) .doc-kind-new-pop{background:#173a63}
+.doc-kind-new-title{font-size:13px;font-weight:700;color:var(--ui-text-strong)}
+.doc-kind-new-colors{display:flex;gap:8px;flex-wrap:wrap}
+.doc-kind-new-help{font-size:11px;line-height:1.7;color:var(--ui-text-faint)}
+.doc-kind-new-actions{display:flex;gap:8px}
+.doc-kind-new-actions .btn-primary{flex:1}
+.doc-kind-add-option{border-top:1px solid var(--ui-line)!important;margin-top:4px;color:var(--ui-accent)!important;font-weight:600}
+.doc-kind-add-plus{width:16px;text-align:center;font-weight:700}
+.doc-kind-picker .doc-kind-new-pop{top:calc(100% + 8px)}

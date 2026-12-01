@@ -25,7 +25,7 @@ export async function renderDocKindsSettings(host) {
     host.innerHTML = `
       <div class="settings-block-head">
         <p class="settings-block-title">أنواع الوثائق</p>
-        <p class="settings-block-help">تظهر هذه الأنواع في خانة «نوع الوثيقة» عند إضافة وثيقة، وكأزرار تصفية فوق جدول الأرشيف. النوع المستخدم في وثائق لا يُحذف، لكن يمكن إخفاؤه حتى لا يظهر للوثائق الجديدة.</p>
+        <p class="settings-block-help">هنا تعدّل الأنواع: الاسم واللون والترتيب، أو تخفي نوعًا ما تستخدمه. لإضافة نوع جديد اضغط «+ نوع جديد» في شاشة إضافة الوثيقة نفسها. النوع المستخدم في وثائق لا يُحذف، لكن يمكن إخفاؤه.</p>
       </div>
       <div class="kind-mode ${asButtons ? "" : "is-list"}" role="status">
         <span class="kind-mode-icon" aria-hidden="true">${asButtons ? "▦" : "☰"}</span>
@@ -58,7 +58,6 @@ export async function renderDocKindsSettings(host) {
         }).join("")}
       </ul>
       <div class="settings-block-foot">
-        <button type="button" id="kind-add" class="btn-secondary">+ إضافة نوع</button>
         <button type="button" id="kind-save" class="btn-primary">حفظ أنواع الوثائق</button>
       </div>`;
     bind();
@@ -86,13 +85,6 @@ export async function renderDocKindsSettings(host) {
         original.splice(index, 1);
         draw();
       });
-    });
-    host.querySelector("#kind-add").addEventListener("click", () => {
-      const used = new Set(kinds.map(kind => kind.color));
-      kinds.push({ name: "", color: (KIND_COLORS.find(color => !used.has(color.id)) ?? KIND_COLORS[7]).id, hidden: false });
-      original.push("");
-      draw();
-      host.querySelector(".kind-row:last-child .kind-name")?.focus();
     });
     host.querySelector("#kind-save").addEventListener("click", async () => {
       const names = kinds.map(kind => kind.name.trim());
