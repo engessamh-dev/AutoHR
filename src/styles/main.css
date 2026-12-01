@@ -1363,3 +1363,4 @@ html[data-ui-scale] #app-shell { height: calc(100vh / var(--ui-scale)); }
 .doc-thumb{background:transparent}
 .doc-link-group-count,.doc-emp-number{background:transparent}
 .doc-thumb-name{direction:rtl;unicode-bidi:plaintext;text-align:right}
+.doc-thumb-preview{width:100%}
