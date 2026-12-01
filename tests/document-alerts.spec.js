@@ -109,7 +109,7 @@ test("employee documents tab shows «ينتهي خلال» from the saved remind
   await expect(page.getByText(/ينتهي خلال 45/).first()).toBeVisible();
 });
 
-test("employee list «حالة الوثائق» column: short chips, the rest counted, names and dates in a hover card", async ({ page }) => {
+test("employee list «حالة المستمسكات» column: short chips, the rest counted, names and dates in a hover card", async ({ page }) => {
   await page.evaluate(({ expired, soon1, soon2 }) => {
     window.employeePatch = { civil_id_expiry_date: expired, passport_expiry_date: soon1, airport_badge_expiry: soon2 };
   }, { expired: inDays(-3), soon1: inDays(20), soon2: inDays(10) });

@@ -187,3 +187,45 @@ test("an admin without the System Admin permission sees the table but cannot cha
   await expect(page.locator(".users-matrix input[type=checkbox]")).toHaveCount(0);
   await expect(page.locator("#btn-save-roles")).toHaveCount(0);
 });
+
+test("a new recovery code replaces the old one only on «تم»; «إلغاء», ✕ and Esc keep the old one", async ({ page }) => {
+  await page.evaluate(async () => {
+    const before = window.__TAURI_INTERNALS__.invoke;
+    window.__TAURI_INTERNALS__.invoke = async (command, args) => {
+      if (command === "cmd_get_password_policy") return {};
+      if (command === "cmd_get_recovery_status") return { exists: true, admin: "sysadmin", created_at: "2026-11-26" };
+      if (command === "cmd_prepare_recovery_code") { window.calls.push({ command }); return "N8VB-3KQZ-7MHT-2CXE"; }
+      if (command === "cmd_confirm_recovery_code" || command === "cmd_cancel_recovery_code") { window.calls.push({ command }); return null; }
+      return before(command, args);
+    };
+    await window.renderActual("settings");
+  });
+  await page.locator('[data-settings-tab="users"]').click();
+  const panel = page.locator('[data-settings-panel="users"]');
+  await panel.locator(".settings-subnav-item").nth(3).click();
+  const dialog = page.locator(".recovery-dialog");
+  const count = name => page.evaluate(n => window.calls.filter(c => c.command === n).length, name);
+
+  await panel.locator("#btn-new-recovery").click();
+  await expect(dialog.locator(".recovery-code")).toHaveText("N8VB-3KQZ-7MHT-2CXE");
+  await expect(dialog.locator(".recovery-pending-note")).toContainText("يبقى الرمز السابق صالحًا");
+  await dialog.locator("[data-cancel]").click();
+  await expect(dialog).toHaveCount(0);
+  expect(await count("cmd_cancel_recovery_code")).toBe(1);
+
+  await panel.locator("#btn-new-recovery").click();
+  await dialog.locator("[data-cancel-x]").click();
+  await panel.locator("#btn-new-recovery").click();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  expect(await count("cmd_cancel_recovery_code")).toBe(3);
+  expect(await count("cmd_confirm_recovery_code")).toBe(0);
+
+  await panel.locator("#btn-new-recovery").click();
+  await expect(dialog.locator("[data-done]")).toBeDisabled();
+  await dialog.locator("[data-saved]").check();
+  await dialog.locator("[data-done]").click();
+  await expect(dialog).toHaveCount(0);
+  expect(await count("cmd_confirm_recovery_code")).toBe(1);
+  expect(await count("cmd_cancel_recovery_code")).toBe(3);
+});

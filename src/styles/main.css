@@ -1475,7 +1475,7 @@ html[data-ui-scale] #app-shell { height: calc(100vh / var(--ui-scale)); }
 .doc-kind-hidden-row{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--ui-text-muted)}
 .doc-kind-unhide{margin-inline-start:auto;border:0;background:transparent;color:var(--ui-accent);font-size:12px;cursor:pointer}
 
-/* Employees list: «حالة الوثائق» — compact chips, details in a card on hover */
+/* Employees list: «حالة المستمسكات» — compact chips, details in a card on hover */
 .emp-st{display:inline-flex;align-items:center;gap:4px;white-space:nowrap;font-size:12px;outline:none;border-radius:6px}
 .emp-st[data-status-for]{cursor:help}
 .emp-st[data-status-for]:focus-visible{box-shadow:0 0 0 2px var(--ui-accent)}
@@ -1670,3 +1670,8 @@ html[data-ui-scale] #app-shell { height: calc(100vh / var(--ui-scale)); }
 .dash-grid{align-items:stretch}
 .dash-follow,.dash-recent{display:flex;flex-direction:column}
 .dash-recent{flex:1}
+/* New recovery code: not in force until «تم»; the old code stays valid until then. */
+.recovery-dialog-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.recovery-dialog-head .dialog-title{margin:0}
+.recovery-pending-note{margin:0;padding:10px 12px;border-radius:10px;font-size:13px;line-height:1.8;color:var(--ui-text);background:var(--ui-info-bg);border:1px solid var(--ui-info-line)}
+.recovery-dialog-actions{display:flex;gap:10px;flex-wrap:wrap}

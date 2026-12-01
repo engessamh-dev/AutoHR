@@ -91,7 +91,9 @@
         }
         case "cmd_get_recovery_options": return { recovery_code: Boolean(M.recoveryCode), developer_unlock: M.unlock };
         case "cmd_get_recovery_status": return { exists: Boolean(M.recoveryCode), created_at: "2026-11-26 09:30", admin: M.base };
-        case "cmd_regenerate_recovery_code": M.recoveryCode = "N8VB-3KQZ-7MHT-2CXE"; return M.recoveryCode;
+        case "cmd_prepare_recovery_code": M.pendingCode = "N8VB-3KQZ-7MHT-2CXE"; return M.pendingCode;
+        case "cmd_confirm_recovery_code": M.recoveryCode = M.pendingCode; M.pendingCode = null; return null;
+        case "cmd_cancel_recovery_code": M.pendingCode = null; return null;
         case "cmd_recover_admin_password": {
           if (args.code.replace(/[^A-Za-z0-9]/g, "").toUpperCase() !== M.recoveryCode.replace(/-/g, "")) throw "رمز الاستعادة غير صحيح";
           const err = policyError(args.newPassword, M.base); if (err) throw err;

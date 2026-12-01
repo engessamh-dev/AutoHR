@@ -179,7 +179,7 @@ function filtered() {
   );
 }
 
-// «حالة الوثائق»: one short line per employee. Each document that needs attention is a small
+// «حالة المستمسكات»: one short line per employee. Each document that needs attention is a small
 // coloured chip with a one-word name (red: expired, amber: expires soon); the family has one chip
 // in the colour of its worst card. The dates are in the card that opens on hover.
 const SHORT_DOC_NAMES = { national: "الهوية", passport: "الجواز", airport: "باج المطار", ministry: "هوية الوزارة", vehicle: "المركبة" };
@@ -204,7 +204,7 @@ function documentsCell(employee, alertsById) {
   return `<span class="emp-st" tabindex="0" data-status-for="${employee.id}" aria-label="${escHtml(summary)}">${chips.join("")}</span>`;
 }
 
-/** The card shown over «حالة الوثائق»: each document with its date and the days left or past. */
+/** The card shown over «حالة المستمسكات»: each document with its date and the days left or past. */
 function statusCardHtml(alerts) {
   const when = a => a.days < 0 ? `انتهت منذ ${arCount(-a.days, AR_NOUNS.day)}` : a.days === 0 ? "تنتهي اليوم" : `تنتهي خلال ${arCount(a.days, AR_NOUNS.day)}`;
   const row = a => `<li class="emp-st-item">
@@ -273,7 +273,7 @@ function renderTable({ keepVisibleRows = false } = {}) {
         <th class="table-header">الرقم الوظيفي</th>
         <th class="table-header">الاسم الرباعي</th>
         <th class="table-header">العنوان الوظيفي</th>
-        <th class="table-header emp-doc-col" title="الوثائق المنتهية أو القريبة من الانتهاء. أحمر: منتهية، برتقالي: قريبة. مرّر المؤشر لرؤية التواريخ">حالة الوثائق</th>
+        <th class="table-header emp-doc-col" title="المستمسكات المنتهية أو القريبة من الانتهاء. أحمر: منتهية، برتقالي: قريبة. مرّر المؤشر لرؤية التواريخ">حالة المستمسكات</th>
         <th class="table-header">الهاتف</th>
         <th class="table-header">الحالة</th>
       </tr></thead>
@@ -1652,7 +1652,7 @@ export function missingFields(emp) {
 
 /** «نقص N» with the empty fields named on hover, or nothing. */
 function missingBadge(missing, cls = "") {
-  // «بيانات ناقصة» is about the employee's own fields, not their documents («حالة الوثائق»).
+  // «بيانات ناقصة» is about the employee's own fields, not their documents («حالة المستمسكات»).
   return missing.length ? `<span class="emp-missing-badge ${cls}" title="حقول غير مكتملة في ملف الموظف: ${escHtml(missing.join("، "))}">بيانات ناقصة<b>${missing.length}</b></span>` : "";
 }
 

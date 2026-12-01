@@ -23,7 +23,10 @@ export const api = {
   newUnlockChallenge: ()          => invoke("cmd_new_unlock_challenge"),
   unlockAdmin: (unlockCode, newPassword) => invoke("cmd_unlock_admin", { unlockCode, newPassword }),
   getRecoveryStatus: ()           => invoke("cmd_get_recovery_status"),
-  regenerateRecoveryCode: ()      => invoke("cmd_regenerate_recovery_code"),
+  // A new code is shown first and replaces the old one only on confirm («تم»); cancel keeps the old one.
+  prepareRecoveryCode: ()         => invoke("cmd_prepare_recovery_code"),
+  confirmRecoveryCode: ()         => invoke("cmd_confirm_recovery_code"),
+  cancelRecoveryCode: ()          => invoke("cmd_cancel_recovery_code"),
   recoverAdminPassword: (code, newPassword) => invoke("cmd_recover_admin_password", { code, newPassword }),
 
   // Company config
