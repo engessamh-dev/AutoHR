@@ -10,7 +10,7 @@ const FILE_GEN = { ...AR_NOUNS.file, two: "ملفين" };
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { can }       from "../permissions.js";
 import { loadDocKinds, saveDocKinds, docKindName, kindHex, KIND_BUTTONS_MAX, KIND_COLORS } from "../doc-kinds.js";
-import { loadPdfjs } from "../pdf-pages.js";
+import { loadPdfjs, pdfPagesAsImages } from "../pdf-pages.js";
 const DOCUMENT_EXTENSIONS = ["jpg", "jpeg", "png", "webp", "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx"];
 
 /** Today's date as yyyy-mm-dd in local time (the default issue date of a new document). */
@@ -34,8 +34,8 @@ export async function renderDocuments(container, user, ctx) {
     api.getCompanyConfig().catch(() => null),
   ]);
 
-  async function downloadStoredFile(path) {
-    const downloadName = (await api.getDocumentDownloadName(path)).replace(/^\d+_/, "");
+  async function downloadStoredFile(path, preferredName = "") {
+    const downloadName = preferredName || (await api.getDocumentDownloadName(path)).replace(/^\d+_/, "");
     const extension = downloadName.includes(".") ? downloadName.split(".").pop() : "";
     const destination = await save({
       title: "حفظ الملف باسم",
@@ -672,19 +672,33 @@ export async function renderDocuments(container, user, ctx) {
     return { ext, label: ext ? `ملف ${ext.toUpperCase()}` : "ملف", short: ext.toUpperCase().slice(0, 4) || "FILE", image: false };
   }
 
+  /** The name shown for an attachment instead of its stored file name. */
+  function attachmentLabel(doc, attachments, index) {
+    const path = attachments[index];
+    const ext = fileName(path).split(".").pop()?.toLowerCase() ?? "";
+    const given = doc?.attachment_names?.[path];
+    if (given) return /\.[a-z0-9]{2,5}$/i.test(given) ? given : `${given}.${ext}`;
+    const base = [doc?.issuer || doc?.title || "مرفق", doc?.doc_count].filter(Boolean).join(" - ");
+    return `${base}${attachments.length > 1 ? ` (${index + 1})` : ""}.${ext}`;
+  }
+
   function openAttachmentManager(docId, returnToTable = true) {
     const thumbCache = new Map();
+    let selectedIndex = 0;
+    let renamingIndex = -1;
+    let previewToken = 0;
     let closeMenu = () => {};
     const overlay = document.createElement("div");
     overlay.setAttribute("dir", "rtl");
     overlay.className = "att-overlay";
     overlay.innerHTML = `
-      <div class="att-dialog" role="dialog" aria-modal="true" aria-labelledby="attachment-manager-heading">
+      <div class="att-dialog att-split" role="dialog" aria-modal="true" aria-labelledby="attachment-manager-heading">
         <div class="att-head">
           <div class="att-head-text">
             <p id="attachment-manager-heading" class="att-title">مرفقات الوثيقة</p>
             <p id="attachment-manager-title" class="att-subtitle"></p>
           </div>
+          <span id="attachment-manager-count" class="att-count-pill"></span>
           <button type="button" id="attachment-manager-close" class="att-icon-btn" title="إغلاق (Esc)" aria-label="إغلاق">✕</button>
         </div>
         <div id="attachment-manager-content" class="att-body"></div>
@@ -768,7 +782,10 @@ export async function renderDocuments(container, user, ctx) {
       const doc = currentDocs().find(item => item.id === docId);
       if (!doc) { close(); return; }
       const attachments = generalDocAttachments(doc);
-      overlay.querySelector("#attachment-manager-title").textContent = doc.title || "وثيقة بدون جهة مصدرة";
+      overlay.querySelector("#attachment-manager-title").textContent =
+        [doc.issuer, doc.doc_count ? `العدد ${doc.doc_count}` : "", doc.title].filter(Boolean).join(" · ") || "وثيقة بدون جهة مصدرة";
+      overlay.querySelector("#attachment-manager-count").textContent = attachments.length
+        ? `${arCount(attachments.length, AR_NOUNS.attachment)} · الحد 20` : "الحد 20 مرفقًا";
       const content = overlay.querySelector("#attachment-manager-content");
       const canUpload = can(user, "documents.upload");
       const canPrint = can(user, "documents.print");
@@ -776,44 +793,90 @@ export async function renderDocuments(container, user, ctx) {
       const canDownload = can(user, "documents.download");
       const canManage = can(user, "documents.manage");
       const atLimit = attachments.length >= 20;
+      selectedIndex = Math.min(selectedIndex, Math.max(attachments.length - 1, 0));
+      const label = index => attachmentLabel(doc, attachments, index);
+      // Shown without the extension: the file type is on the line under the name.
+      const shown = index => label(index).replace(/\.[^.]+$/, "");
       content.innerHTML = `
-        <div class="att-toolbar">
-          <span class="att-count"><b dir="ltr">${attachments.length}</b> ${attachments.length === 1 ? "ملف" : "ملفات"} من 20</span>
-          ${attachments.length ? `<button type="button" id="attachment-manager-preview-all" class="btn-secondary att-btn">استعراض الكل</button>` : ""}
-          ${canUpload ? (atLimit
-            ? `<span class="att-limit">تم الوصول إلى الحد الأقصى</span>`
-            : `<button type="button" id="attachment-manager-add" class="btn-primary att-btn">＋ إضافة ملفات</button>`) : ""}
-          ${attachments.length && (canPrint || canDownload || canDelete)
-            ? `<button type="button" id="attachment-manager-more" class="att-icon-btn" data-menu-id="all" aria-haspopup="menu" aria-expanded="false" title="إجراءات على كل المرفقات" aria-label="إجراءات على كل المرفقات">⋯</button>`
-            : ""}
-        </div>
-        ${attachments.length ? `
-          <ul class="att-list">
-            ${attachments.map((path, index) => {
-              const kind = attachmentKind(path);
-              return `
-                <li class="att-row" data-index="${index}" tabindex="0" title="اضغط للاستعراض">
-                  <span class="att-thumb ${kind.image ? "" : `att-thumb-file att-thumb-${escHtml(kind.ext)}`}" ${kind.image ? `data-thumb-path="${escHtml(path)}"` : ""}>${escHtml(kind.short)}</span>
-                  <span class="att-info">
-                    <span class="att-name" title="${escHtml(displayName(path))}">${escHtml(displayName(path))}</span>
-                    <span class="att-meta">مرفق ${index + 1} · ${escHtml(kind.label)}</span>
-                  </span>
-                  <span class="att-actions">
-                    <button type="button" class="att-icon-btn att-act-preview" title="استعراض" aria-label="استعراض مرفق ${index + 1}">
-                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
-                    </button>
-                    ${canPrint ? `<button type="button" class="att-icon-btn att-act-print" title="طباعة" aria-label="طباعة مرفق ${index + 1}">
-                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 9V3h10v6M7 17H4v-6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v6h-3M7 14h10v7H7z"/></svg>
-                    </button>` : ""}
-                    <button type="button" class="att-icon-btn att-act-more" data-menu-id="row-${index}" aria-haspopup="menu" aria-expanded="false" title="مزيد من الإجراءات" aria-label="مزيد من الإجراءات لمرفق ${index + 1}">⋯</button>
-                  </span>
-                </li>`;
-            }).join("")}
-          </ul>`
-          : `<div class="att-empty">
-              <p>لا توجد مرفقات لهذه الوثيقة</p>
-              ${canUpload ? `<p class="att-empty-hint">اضغط «إضافة ملفات» لرفع PDF أو صور (حتى 20 ملفاً)</p>` : ""}
-            </div>`}`;
+        <aside class="att-side">
+          <div class="att-toolbar">
+            ${canUpload ? (atLimit
+              ? `<span class="att-limit">وصلت إلى الحد الأقصى (20)</span>`
+              : `<button type="button" id="attachment-manager-add" class="btn-primary att-btn">＋ إضافة ملفات</button>`) : ""}
+            ${attachments.length > 1 && canPrint ? `<button type="button" id="attachment-manager-print-all" class="btn-secondary att-btn">طباعة الكل</button>` : ""}
+            ${attachments.length && (canPrint || canDownload || canDelete)
+              ? `<button type="button" id="attachment-manager-more" class="att-icon-btn" data-menu-id="all" aria-haspopup="menu" aria-expanded="false" title="إجراءات على كل المرفقات" aria-label="إجراءات على كل المرفقات">⋯</button>`
+              : ""}
+          </div>
+          ${attachments.length ? `
+            <ul class="att-list" role="listbox" aria-label="المرفقات">
+              ${attachments.map((path, index) => {
+                const kind = attachmentKind(path);
+                const selected = index === selectedIndex;
+                return `
+                  <li class="att-row${selected ? " is-selected" : ""}" data-index="${index}" tabindex="0" role="option" aria-selected="${selected}">
+                    <span class="att-order" aria-hidden="true">${index + 1}</span>
+                    <span class="att-thumb ${kind.image ? "" : `att-thumb-file att-thumb-${escHtml(kind.ext)}`}" ${kind.image ? `data-thumb-path="${escHtml(path)}"` : ""}>${escHtml(kind.short)}</span>
+                    <span class="att-info">
+                      ${renamingIndex === index
+                        ? `<input class="input-field att-rename" value="${escHtml(label(index).replace(/\.[^.]+$/, ""))}" aria-label="اسم المرفق" />`
+                        : `<span class="att-name" title="${escHtml(label(index))}">${escHtml(shown(index))}</span>`}
+                      <span class="att-meta">${escHtml(kind.label)}</span>
+                    </span>
+                    <span class="att-actions">
+                      ${canPrint ? `<button type="button" class="att-icon-btn att-act-print" title="طباعة" aria-label="طباعة ${escHtml(label(index))}">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 9V3h10v6M7 17H4v-6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v6h-3M7 14h10v7H7z"/></svg>
+                      </button>` : ""}
+                      <button type="button" class="att-icon-btn att-act-more" data-menu-id="row-${index}" aria-haspopup="menu" aria-expanded="false" title="مزيد من الإجراءات" aria-label="مزيد من الإجراءات لـ ${escHtml(label(index))}">⋯</button>
+                    </span>
+                  </li>`;
+              }).join("")}
+            </ul>`
+            : `<div class="att-empty">
+                <p>لا توجد مرفقات لهذه الوثيقة</p>
+                ${canUpload ? `<p class="att-empty-hint">اضغط «إضافة ملفات» لرفع ملفات PDF أو صور، بحد أقصى 20 ملفًا</p>` : ""}
+              </div>`}
+        </aside>
+        <section class="att-preview" aria-live="polite">
+          ${attachments.length ? `
+            <div class="att-preview-bar">
+              <span class="att-preview-name">${escHtml(shown(selectedIndex))}</span>
+              <span class="att-preview-pages" id="att-preview-pages"></span>
+              <button type="button" id="att-preview-open" class="btn-secondary att-btn" title="فتح المرفق بحجم كامل مع التكبير والتدوير">
+                <svg viewBox="0 0 24 24" aria-hidden="true" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
+                عرض بحجم كامل</button>
+              ${canPrint ? `<button type="button" id="att-preview-print" class="btn-secondary att-btn">طباعة</button>` : ""}
+            </div>
+            <div id="att-preview-stage" class="att-preview-stage"><p class="att-preview-wait">جارٍ تحميل المعاينة...</p></div>`
+            : `<div class="att-preview-stage att-preview-empty"><p>ستظهر هنا معاينة المرفق المحدد</p></div>`}
+        </section>`;
+
+      // The selected attachment, drawn in the preview pane: an image as it is, a PDF page by page.
+      const showPreview = async () => {
+        const stage = content.querySelector("#att-preview-stage");
+        if (!stage || !attachments.length) return;
+        const token = ++previewToken;
+        const path = attachments[selectedIndex];
+        const kind = attachmentKind(path);
+        try {
+          const asset = await loadDocumentAsset(path);
+          if (token !== previewToken || !stage.isConnected) return;
+          if (kind.image) {
+            stage.innerHTML = `<img class="att-preview-page" src="${escHtml(asset.assetUrl)}" alt="${escHtml(label(selectedIndex))}" />`;
+            content.querySelector("#att-preview-pages").textContent = "";
+          } else if (kind.ext === "pdf") {
+            const pages = await pdfPagesAsImages(asset.assetUrl, 1.2);
+            if (token !== previewToken || !stage.isConnected) return;
+            stage.innerHTML = pages.map((src, i) => `<img class="att-preview-page" src="${src}" alt="صفحة ${i + 1}" />`).join("");
+            content.querySelector("#att-preview-pages").textContent = arCount(pages.length, { sing: "صفحة", one: "صفحة واحدة", two: "صفحتان", few: "صفحات", many: "صفحة" });
+          } else {
+            stage.innerHTML = `<div class="att-preview-empty"><p>لا تتوفر معاينة لهذا النوع من الملفات</p><p class="att-empty-hint">استخدم «تنزيل» من قائمة ⋯ لفتحه في برنامجه</p></div>`;
+          }
+        } catch {
+          if (token === previewToken && stage.isConnected) stage.innerHTML = `<div class="att-preview-empty"><p>تعذر عرض المعاينة</p></div>`;
+        }
+      };
+      showPreview();
 
       const runSafely = async (task, fallback) => {
         try { await task(); }
@@ -825,6 +888,16 @@ export async function renderDocuments(container, user, ctx) {
       const printAt = index => runSafely(
         () => printDocument(attachments[index], displayName(attachments[index])),
         "تعذرت طباعة الوثيقة");
+      // A readable name for an attachment: one given with «إعادة تسمية», else the original file
+      // name, else «الموضوع - العدد». Stored by the backend (cmd_rename_doc_attachment).
+      const renameAt = (index, value) => runSafely(async () => {
+        const name = value.trim();
+        if (!name) return;
+        const path = attachments[index];
+        await api.renameDocAttachment?.(isOutgoing() ? "outgoing" : "general", docId, path, name);
+        doc.attachment_names = { ...(doc.attachment_names ?? {}), [path]: name };
+        showToast("تمت إعادة تسمية المرفق");
+      }, "تعذرت إعادة تسمية المرفق");
       const moveAt = (index, direction) => runSafely(async () => {
         await moveCurrentDocAttachment(docId, attachments[index], direction);
         await refreshCurrentDocs();
@@ -853,17 +926,44 @@ export async function renderDocuments(container, user, ctx) {
 
       content.querySelectorAll(".att-row").forEach(row => {
         const index = Number(row.dataset.index);
-        row.addEventListener("click", event => { if (!event.target.closest("button")) previewAt(index); });
+        row.addEventListener("click", event => {
+          if (event.target.closest("button,input") || index === selectedIndex) return;
+          selectedIndex = index;
+          renderManager();
+        });
+        row.addEventListener("dblclick", event => { if (!event.target.closest("button,input")) previewAt(index); });
         row.addEventListener("keydown", event => {
           if (event.target !== row) return;
-          if (event.key === "Enter" || event.key === " ") { event.preventDefault(); previewAt(index); }
+          if (event.key === "Enter") { event.preventDefault(); previewAt(index); }
+          if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+            event.preventDefault();
+            selectedIndex = Math.max(0, Math.min(attachments.length - 1, index + (event.key === "ArrowDown" ? 1 : -1)));
+            renderManager();
+            content.querySelector(`.att-row[data-index="${selectedIndex}"]`)?.focus();
+          }
         });
-        row.querySelector(".att-act-preview")?.addEventListener("click", () => previewAt(index));
+        const renameInput = row.querySelector(".att-rename");
+        if (renameInput) {
+          renameInput.focus();
+          renameInput.select();
+          const finish = async save => {
+            if (renamingIndex !== index) return;
+            renamingIndex = -1;
+            if (save) await renameAt(index, renameInput.value);
+            renderManager();
+          };
+          renameInput.addEventListener("keydown", event => {
+            if (event.key === "Enter") { event.preventDefault(); finish(true); }
+            if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); finish(false); }
+          });
+          renameInput.addEventListener("blur", () => finish(true));
+        }
         row.querySelector(".att-act-print")?.addEventListener("click", () => printAt(index));
         row.querySelector(".att-act-more")?.addEventListener("click", event => {
           const path = attachments[index];
           const items = [];
-          if (canDownload) items.push({ label: "تحميل", run: () => downloadStoredFile(path) });
+          if (canDownload) items.push({ label: "تنزيل", run: () => downloadStoredFile(path, label(index)) });
+          if (canManage) items.push({ label: "إعادة تسمية", run: () => { renamingIndex = index; renderManager(); } });
           if (canUpload && isScannable(path)) items.push({ label: "قص وتدوير الصورة", run: () => reprocessAt(index) });
           if (canManage && attachments.length > 1) {
             if (items.length) items.push("sep");
@@ -879,12 +979,14 @@ export async function renderDocuments(container, user, ctx) {
         });
       });
 
-      content.querySelector("#attachment-manager-preview-all")?.addEventListener("click", () => runSafely(
-        () => openAllDocumentsPreview(attachments, doc.title), "تعذر استعراض المرفقات"));
+      content.querySelector("#att-preview-open")?.addEventListener("click", () => previewAt(selectedIndex));
+      content.querySelector("#att-preview-print")?.addEventListener("click", () => printAt(selectedIndex));
+      content.querySelector("#attachment-manager-print-all")?.addEventListener("click", () => runSafely(
+        () => printAllDocuments(attachments, doc.title), "تعذرت طباعة المرفقات"));
 
       content.querySelector("#attachment-manager-more")?.addEventListener("click", event => {
         const items = [];
-        if (canPrint) items.push({ label: "طباعة الكل", run: () => runSafely(() => printAllDocuments(attachments, doc.title), "تعذرت طباعة المرفقات") });
+        items.push({ label: "استعراض الكل", run: () => runSafely(() => openAllDocumentsPreview(attachments, doc.title), "تعذر استعراض المرفقات") });
         if (canDelete) {
           if (items.length) items.push("sep");
           items.push({
