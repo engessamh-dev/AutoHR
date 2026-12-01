@@ -2025,8 +2025,8 @@ function renderPanel(emp) {
       const sample = [...new Set(linked.map(d => d.issuer || d.title).filter(Boolean))].slice(0, 3).join("، ");
       const choice = await chooseAction(
         `«${emp.full_name}» مرتبط بـ ${linked.length} ${linked.length === 1 ? "وثيقة" : "وثائق"} في الأرشيف${sample ? ` (${sample}${linked.length > 3 ? "…" : ""})` : ""}.\n\n`
-        + `إذا حذفته تبقى الوثائق كما هي، ويبقى اسمه عليها بعلامة «موظف محذوف»، لكن يُحذف ملفه ومستمسكاته نهائيًا.\n\n`
-        + `إذا ترك العمل، الأفضل تجعله «غير نشط»: يختفي من القوائم ويبقى ملفه وكتبه.`,
+        + `عند حذفه تبقى الوثائق كما هي، ويبقى اسمه عليها مع علامة «موظف محذوف»، لكن يُحذف ملفه ومستمسكاته نهائيًا.\n\n`
+        + `إذا كان الموظف قد ترك العمل، فالأفضل جعله «غير نشط»: يختفي من القوائم ويبقى ملفه ووثائقه محفوظة.`,
         { title: "حذف موظف مرتبط بوثائق", cancelValue: "cancel", choices: [
           { value: "inactive", label: "جعله غير نشط", className: "btn-primary" },
           { value: "delete", label: "حذف نهائيًا", className: "btn-danger-solid" },
@@ -3206,12 +3206,12 @@ function renderLinkedDocs(box, docs) {
         </span>
         <span class="emp-linked-side">
           <span class="emp-linked-date" dir="ltr">${escHtml(d.issue_date ?? "")}</span>
-          <span class="emp-linked-extra">${files ? `📎 ${files}` : ""}${others > 0 ? `<span>${others === 1 ? "ومعه موظف آخر" : `ومعه ${others} آخرون`}</span>` : ""}</span>
+          <span class="emp-linked-extra">${files ? `📎 ${files}` : ""}${others > 0 ? `<span>${others === 1 ? "ومعه موظف آخر" : `ومعه ${others} موظفين آخرين`}</span>` : ""}</span>
         </span>
       </button>`;
     }).join("")}</div>`
     : `<div class="emp-linked-empty">
-        <p style="font-weight:600;color:var(--ui-text)">${docs.length ? "لا توجد كتب في هذا التصنيف" : "لا توجد كتب مرتبطة بهذا الموظف بعد"}</p>
+        <p style="font-weight:600;color:var(--ui-text)">${docs.length ? "لا توجد كتب في هذا التصنيف" : "لا توجد كتب مرتبطة بهذا الموظف حتى الآن"}</p>
         <p>لربط كتاب، افتحه في «أرشيف الوثائق» وأضف اسم الموظف في قسم الموظفين المرتبطين.</p>
       </div>`}`;
   box.querySelectorAll(".emp-linked-filter").forEach(button => button.addEventListener("click", () => {

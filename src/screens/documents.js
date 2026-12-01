@@ -1123,7 +1123,7 @@ export async function renderDocuments(container, user, ctx) {
     const employeeName = id => employees.find(employee => employee.id === id)?.full_name ?? "";
     // «إلى» in الوارد and «الجهة» in الصادر suggest the names used before; the other side is this unit.
     const pastValues = key => [...new Set(currentDocs().map(item => String(item[key] ?? "").trim()).filter(Boolean))];
-    const fieldError = id => `<p class="doc-field-error" data-error-for="${id}" hidden>هذه الخانة مطلوبة</p>`;
+    const fieldError = id => `<p class="doc-field-error" data-error-for="${id}" hidden>هذا الحقل مطلوب</p>`;
     const comboField = (id, label, required, value, hint = "") => `<div>
               ${fieldLabel(id, label, required)}
               <div style="position:relative;min-width:0">
@@ -1136,11 +1136,11 @@ export async function renderDocuments(container, user, ctx) {
             </div>`;
     const ownUnit = ownUnitName();
     const titleField = outgoing
-      ? comboField("d-title", "من", false, doc?.title ?? ownUnit, isEdit ? "" : "مملوءة باسم وحدتك")
-      : comboField("d-title", COLUMN_LABELS.title, true, doc?.title ?? "", "تقترح الجهات اللي كتبتها قبل");
+      ? comboField("d-title", "من", false, doc?.title ?? ownUnit, isEdit ? "" : "تُملأ تلقائيًا باسم وحدتك")
+      : comboField("d-title", COLUMN_LABELS.title, true, doc?.title ?? "", "تظهر اقتراحات من الجهات المُدخلة سابقًا");
     const toField = outgoing
-      ? comboField("d-number", COLUMN_LABELS.doc_number, true, doc?.doc_number ?? "", "تقترح الجهات اللي راسلتها قبل")
-      : comboField("d-number", COLUMN_LABELS.doc_number, false, doc?.doc_number ?? (isEdit ? "" : ownUnit), isEdit ? "" : "مملوءة باسم وحدتك");
+      ? comboField("d-number", COLUMN_LABELS.doc_number, true, doc?.doc_number ?? "", "تظهر اقتراحات من الجهات المُراسَلة سابقًا")
+      : comboField("d-number", COLUMN_LABELS.doc_number, false, doc?.doc_number ?? (isEdit ? "" : ownUnit), isEdit ? "" : "تُملأ تلقائيًا باسم وحدتك");
     const subjectField = `<div class="doc-span-2">
               ${fieldLabel("d-issuer", COLUMN_LABELS.issuer, true)}
               <div style="position:relative;min-width:0">
@@ -1185,7 +1185,7 @@ export async function renderDocuments(container, user, ctx) {
           </section>
 
           <section class="doc-sec">
-            ${sectionHead(2, outgoing ? "من وإلى" : "الجهة المصدرة وإلى")}
+            ${sectionHead(2, outgoing ? "الجهة المرسِلة والجهة المرسَل إليها" : "الجهة المصدرة والجهة المرسَل إليها")}
             <div class="doc-form-grid">${titleField}${toField}</div>
           </section>
 
@@ -1205,7 +1205,7 @@ export async function renderDocuments(container, user, ctx) {
           </section>
 
           <section class="doc-sec">
-            ${sectionHead(4, "الموظفون المرتبطون", "اختياري، اتركها فارغة إذا الوثيقة ما تخص موظفين")}
+            ${sectionHead(4, "الموظفون المرتبطون", "اختياري، اتركه فارغًا إذا كانت الوثيقة لا تخص موظفين بعينهم")}
             <div id="d-employee-linking" class="doc-link">
               <div class="doc-link-head">
                 <div id="d-employee-chips" class="doc-chip-list"></div>
@@ -1230,7 +1230,7 @@ export async function renderDocuments(container, user, ctx) {
             <div id="d-dropzone" class="doc-dropzone">
               <svg aria-hidden="true" viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M20 16v3a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-3"/></svg>
               <p class="doc-dropzone-title">اسحب ملفات الكتاب وأفلتها هنا</p>
-              <p class="doc-dropzone-sub">PDF، صور، Word أو Excel، لحد 20 ملف</p>
+              <p class="doc-dropzone-sub">PDF أو صور أو Word أو Excel، بحد أقصى 20 ملفًا</p>
               <div class="doc-dropzone-actions">
                 <button type="button" id="d-manage-attachments" class="btn-secondary doc-att-button">
                   ${ICONS.clip.replace("doc-clip-icon", "doc-att-icon")}
@@ -1397,7 +1397,7 @@ export async function renderDocuments(container, user, ctx) {
       const touchedCount = requiredDocFields.filter(([selector]) => el.querySelector(selector).hasAttribute("aria-invalid")).length;
       hint.hidden = touchedCount === 0;
       hint.classList.toggle("is-error", touchedMissing);
-      hint.textContent = touchedCount ? `${touchedCount === 1 ? "خانة واحدة ناقصة" : `${touchedCount} خانات ناقصة`}، مؤشرة بالأحمر` : "";
+      hint.textContent = touchedCount ? `${touchedCount === 1 ? "حقل مطلوب واحد فارغ" : `${touchedCount} حقول مطلوبة فارغة`}، وهي مؤشرة باللون الأحمر` : "";
       saveButton.disabled = false;
     };
     const rememberSubject = async subject => {
@@ -1500,7 +1500,7 @@ export async function renderDocuments(container, user, ctx) {
       const editing = ui?.mode === "edit" ? kindByName(ui.name) : null;
       const clash = kindByName(name);
       if (clash && clash !== editing) {
-        if (!editing && clash.hidden) { clash.hidden = false; chooseKind(name); refreshFormKinds(); await persistKinds(`رجع النوع «${name}» للقائمة`); close(); return; }
+        if (!editing && clash.hidden) { clash.hidden = false; chooseKind(name); refreshFormKinds(); await persistKinds(`أُعيد النوع «${name}» إلى القائمة`); close(); return; }
         showToast("يوجد نوع بنفس الاسم", "warn");
         return;
       }
@@ -1512,19 +1512,19 @@ export async function renderDocuments(container, user, ctx) {
         [...generalDocs, ...outgoingDocs].forEach(item => { if (item.doc_type === old) item.doc_type = name; });
         if (kindInput.value === old) kindInput.value = name;
         refreshFormKinds();
-        await persistKinds(old === name ? "حُفظ لون النوع" : `صار اسم النوع «${name}»، وتغيّر بكل الوثائق`);
+        await persistKinds(old === name ? "حُفظ لون النوع" : `غُيّر اسم النوع إلى «${name}» في جميع الوثائق`);
       } else {
         docKinds.push({ name, color: draftColor ?? freeColor(), hidden: false });
         chooseKind(name);
         refreshFormKinds();
-        await persistKinds(`أُضيف النوع «${name}» ويظهر من الآن لكل الوثائق`);
+        await persistKinds(`أُضيف النوع «${name}» وأصبح متاحًا لجميع الوثائق`);
       }
       close();
     };
     const hideKind = async name => {
       const count = usedBy(name);
-      if (formKinds.filter(kind => !kindByName(kind)?.hidden).length <= 1) { showToast("لازم يبقى نوع واحد ظاهر على الأقل", "warn"); return; }
-      if (count && !(await confirmAction(`«${name}» مستخدم في ${count} ${count === 1 ? "وثيقة" : "وثائق"}.\nإخفاؤه يشيله من الاختيارات للوثائق الجديدة بس، والوثائق القديمة تبقى بنوعها. وتگدر ترجعه بأي وقت من «+ نوع جديد».`, { title: "إخفاء نوع", confirmLabel: "إخفاء" }))) return;
+      if (formKinds.filter(kind => !kindByName(kind)?.hidden).length <= 1) { showToast("يجب أن يبقى نوع واحد ظاهر على الأقل", "warn"); return; }
+      if (count && !(await confirmAction(`«${name}» مستخدم في ${count} ${count === 1 ? "وثيقة" : "وثائق"}.\nسيُخفى من الاختيارات عند إضافة وثائق جديدة فقط، وتبقى الوثائق السابقة على نوعها. ويمكنك إعادته في أي وقت من «+ نوع جديد».`, { title: "إخفاء نوع", confirmLabel: "إخفاء" }))) return;
       kindByName(name).hidden = true;
       if (kindInput.value === name) chooseKind(formKinds.find(kind => kind !== name && !kindByName(kind)?.hidden) ?? name);
       refreshFormKinds();
@@ -1532,7 +1532,7 @@ export async function renderDocuments(container, user, ctx) {
       close();
     };
     const deleteKind = async name => {
-      if (!(await confirmAction(`حذف النوع «${name}»؟ ما مستخدم بأي وثيقة.`, { title: "حذف نوع", confirmLabel: "حذف", danger: true }))) return;
+      if (!(await confirmAction(`حذف النوع «${name}»؟ هذا النوع غير مستخدم في أي وثيقة.`, { title: "حذف نوع", confirmLabel: "حذف", danger: true }))) return;
       docKinds.splice(docKinds.indexOf(kindByName(name)), 1);
       if (kindInput.value === name) chooseKind(docKinds.find(kind => !kind.hidden)?.name ?? "");
       refreshFormKinds();
@@ -1543,7 +1543,7 @@ export async function renderDocuments(container, user, ctx) {
       kindByName(name).hidden = false;
       chooseKind(name);
       refreshFormKinds();
-      await persistKinds(`رجع النوع «${name}» للقائمة`);
+      await persistKinds(`أُعيد النوع «${name}» إلى القائمة`);
       close();
     };
 
@@ -1554,13 +1554,13 @@ export async function renderDocuments(container, user, ctx) {
       const hidden = editing ? [] : docKinds.filter(kind => kind.hidden);
       return `<div class="doc-kind-new-pop" role="dialog" aria-label="${editing ? "تعديل النوع" : "نوع جديد"}">
         <p class="doc-kind-new-title">${editing ? `تعديل «${escHtml(ui.name)}»` : "نوع وثيقة جديد"}</p>
-        <input id="d-kind-new-name" class="input-field" placeholder="مثل: كتاب شكر" value="${escHtml(draftName)}" autocomplete="off" />
+        <input id="d-kind-new-name" class="input-field" placeholder="مثال: كتاب شكر" value="${escHtml(draftName)}" autocomplete="off" />
         <div class="doc-kind-new-colors" role="radiogroup" aria-label="اللون">
           ${KIND_COLORS.map(item => `<button type="button" class="kind-swatch${color === item.id ? " is-active" : ""}" data-color="${item.id}" style="--kind:${item.hex}" title="${item.label}" aria-label="${item.label}"></button>`).join("")}
         </div>
         <p class="doc-kind-new-help">${editing
-          ? (count ? `مستخدم في ${count} ${count === 1 ? "وثيقة" : "وثائق"}، وتغيير الاسم يتطبق عليها كلها.` : "ما مستخدم بأي وثيقة بعد.")
-          : "يُضاف للقائمة ويظهر لكل الوثائق. لتعديله بعدين: كليك يمين عليه."}</p>
+          ? (count ? `مستخدم في ${count} ${count === 1 ? "وثيقة" : "وثائق"}، وتغيير الاسم يُطبَّق عليها جميعًا.` : "غير مستخدم في أي وثيقة حتى الآن.")
+          : "يُضاف إلى القائمة ويظهر لجميع الوثائق. لتعديله لاحقًا انقر عليه بزر الفأرة الأيمن."}</p>
         ${hidden.length ? `<div class="doc-kind-hidden">
           <p class="doc-kind-hidden-title">أنواع مخفية</p>
           ${hidden.map(kind => `<div class="doc-kind-hidden-row"><span class="doc-kind-dot" style="--kind:${kindHex(kind)}"></span><span>${escHtml(kind.name)}</span>
@@ -1588,7 +1588,7 @@ export async function renderDocuments(container, user, ctx) {
       kindControl.innerHTML = (asButtons
         ? `<div class="doc-kind-wrap">
             <div class="doc-kind-seg" role="radiogroup" aria-labelledby="d-kind-label">
-              ${formKinds.map(kind => `<button type="button" class="doc-kind-option${current === kind ? " is-active" : ""}" role="radio" aria-checked="${current === kind}" data-kind="${escHtml(kind)}" title="كليك يمين للتعديل أو الإخفاء"><span class="doc-kind-dot" style="${kindVar(kind)}" aria-hidden="true"></span>${escHtml(kind)}</button>`).join("")}
+              ${formKinds.map(kind => `<button type="button" class="doc-kind-option${current === kind ? " is-active" : ""}" role="radio" aria-checked="${current === kind}" data-kind="${escHtml(kind)}" title="انقر بزر الفأرة الأيمن للتعديل أو الإخفاء"><span class="doc-kind-dot" style="${kindVar(kind)}" aria-hidden="true"></span>${escHtml(kind)}</button>`).join("")}
             </div>
             <div style="position:relative">
               <button type="button" id="d-kind-new" class="doc-kind-new-btn" aria-expanded="${ui?.mode === "new"}">+ نوع جديد</button>
@@ -1735,9 +1735,9 @@ export async function renderDocuments(container, user, ctx) {
         return `<span class="doc-chip">${escHtml(name)}${numberTag(employee)}
           <button type="button" class="doc-chip-remove" data-id="${id}" aria-label="إزالة ${escHtml(name)}" title="إزالة">✕</button></span>`;
       }).join("")
-        + (ids.length > CHIP_LIMIT ? `<button type="button" class="doc-chip-more">${showAllChips ? "عرض أقل" : `+ ${ids.length - CHIP_LIMIT} آخرون، عرض الكل`}</button>` : "")
+        + (ids.length > CHIP_LIMIT ? `<button type="button" class="doc-chip-more">${showAllChips ? "عرض أقل" : `+ ${ids.length - CHIP_LIMIT} آخرين، عرض الكل`}</button>` : "")
         + (doc?.deleted_employee_names ?? []).map(name => `<span class="doc-chip is-deleted" title="حُذف هذا الموظف من النظام، ويبقى اسمه محفوظًا على الوثيقة">${escHtml(name)}<span class="doc-chip-deleted">موظف محذوف</span></span>`).join("")
-        || `<span style="font-size:11px;color:var(--ui-text-faint)">لم يُحدد أي موظف. اكتب اسمًا في خانة البحث، أو أضف مجموعة.</span>`;
+        || `<span style="font-size:11px;color:var(--ui-text-faint)">لم يُحدَّد أي موظف. اكتب اسمًا في حقل البحث، أو أضف مجموعة.</span>`;
       chips.querySelector(".doc-chip-more")?.addEventListener("click", () => { showAllChips = !showAllChips; renderEmployeeChips(); });
       el.querySelector("#d-selected-count").textContent = `المحدد: ${selectedEmployeeIds.size}`;
       chips.querySelectorAll(".doc-chip-remove").forEach(button => button.addEventListener("click", () => {
@@ -1782,7 +1782,7 @@ export async function renderDocuments(container, user, ctx) {
           ${numberTag(employee)}
         </button>`;
       }).join("")
-        + (matches.length > EMPLOYEE_MATCH_LIMIT ? `<p class="doc-link-more">و${matches.length - EMPLOYEE_MATCH_LIMIT} آخرون. اكتب أكثر لتضييق النتائج.</p>` : "")
+        + (matches.length > EMPLOYEE_MATCH_LIMIT ? `<p class="doc-link-more">و${matches.length - EMPLOYEE_MATCH_LIMIT} نتائج أخرى. اكتب المزيد لتضييق البحث.</p>` : "")
         + (matches.length === 0 ? `<p class="doc-link-more">لا يوجد موظف بهذا الاسم أو الرقم</p>` : "");
       employeeMenu.classList.remove("hidden");
       employeeSearch.setAttribute("aria-expanded", "true");
@@ -1867,9 +1867,9 @@ export async function renderDocuments(container, user, ctx) {
         else dropzone.classList.remove("is-over");
         if (type !== "drop" || !paths.length) return;
         const allowed = paths.filter(path => DOCUMENT_EXTENSIONS.includes(String(path).split(".").pop().toLowerCase()));
-        if (allowed.length < paths.length) showToast("بعض الملفات ليست PDF أو صورة، فلم تُضف", "warn");
+        if (allowed.length < paths.length) showToast("لم تُضف بعض الملفات لأن نوعها غير مدعوم", "warn");
         if (!allowed.length) return;
-        if (isEdit) showToast("لإضافة ملفات لوثيقة محفوظة استخدم «إدارة المرفقات»", "warn");
+        if (isEdit) showToast("لإضافة ملفات إلى وثيقة محفوظة استخدم «إدارة المرفقات»", "warn");
         else addPendingAttachments(allowed);
       })).then(unlisten => signal.addEventListener("abort", () => unlisten?.())).catch(() => {});
     }
