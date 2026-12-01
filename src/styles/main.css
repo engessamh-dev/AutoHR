@@ -1666,3 +1666,7 @@ html[data-ui-scale] #app-shell { height: calc(100vh / var(--ui-scale)); }
 .emp-is-missing>p:first-child::after,.emp-part-missing>p:first-child>span:first-child::after{color:var(--missing)}
 .emp-is-missing .input-field,.name-part.is-missing{border-color:color-mix(in srgb,var(--missing) 75%,transparent)!important}
 .badge-ok{background:var(--ui-ok-bg);color:var(--ui-ok)}
+/* Both home columns share one height, as in the approved mockup. */
+.dash-grid{align-items:stretch}
+.dash-follow,.dash-recent{display:flex;flex-direction:column}
+.dash-recent{flex:1}
