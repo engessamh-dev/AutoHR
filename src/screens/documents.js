@@ -1118,62 +1118,90 @@ export async function renderDocuments(container, user, ctx) {
     const selectedEmployeeIds = new Set(doc?.employee_ids ?? []);
     const hasEmployeeLinks = selectedEmployeeIds.size > 0;
     const employeeName = id => employees.find(employee => employee.id === id)?.full_name ?? "";
-    const titleField = `<div>
-              ${fieldLabel("d-title", COLUMN_LABELS.title, !outgoing)}
-              <input id="d-title" class="input-field" ${outgoing ? "" : `required aria-required="true"`} value="${escHtml(doc?.title ?? (outgoing ? ownUnitName() : ""))}" />
+    // «إلى» in الوارد and «الجهة» in الصادر suggest the names used before; the other side is this unit.
+    const pastValues = key => [...new Set(currentDocs().map(item => String(item[key] ?? "").trim()).filter(Boolean))];
+    const fieldError = id => `<p class="doc-field-error" data-error-for="${id}" hidden>هذه الخانة مطلوبة</p>`;
+    const comboField = (id, label, required, value, hint = "") => `<div>
+              ${fieldLabel(id, label, required)}
+              <div style="position:relative;min-width:0">
+                <input id="${id}" class="input-field" ${required ? `required aria-required="true"` : ""} value="${escHtml(value)}" autocomplete="off"
+                  role="combobox" aria-autocomplete="list" aria-controls="${id}-menu" aria-expanded="false" />
+                <div id="${id}-menu" class="doc-subject-menu hidden" role="listbox"></div>
+              </div>
+              ${hint ? `<p class="doc-field-hint">${hint}</p>` : ""}
+              ${required ? fieldError(id) : ""}
             </div>`;
-    const toField = `<div>
-              ${fieldLabel("d-number", COLUMN_LABELS.doc_number, outgoing)}
-              <input id="d-number" class="input-field" ${outgoing ? `required aria-required="true"` : ""} value="${escHtml(doc?.doc_number ?? "")}" />
-            </div>`;
-    const subjectField = `<div>
+    const ownUnit = ownUnitName();
+    const titleField = outgoing
+      ? comboField("d-title", "من", false, doc?.title ?? ownUnit, isEdit ? "" : "مملوءة باسم وحدتك")
+      : comboField("d-title", COLUMN_LABELS.title, true, doc?.title ?? "", "تقترح الجهات اللي كتبتها قبل");
+    const toField = outgoing
+      ? comboField("d-number", COLUMN_LABELS.doc_number, true, doc?.doc_number ?? "", "تقترح الجهات اللي راسلتها قبل")
+      : comboField("d-number", COLUMN_LABELS.doc_number, false, doc?.doc_number ?? (isEdit ? "" : ownUnit), isEdit ? "" : "مملوءة باسم وحدتك");
+    const subjectField = `<div class="doc-span-2">
               ${fieldLabel("d-issuer", COLUMN_LABELS.issuer, true)}
               <div style="position:relative;min-width:0">
                 <input id="d-issuer" class="input-field" required aria-required="true" value="${escHtml(doc?.issuer ?? "")}" autocomplete="off"
                   role="combobox" aria-autocomplete="list" aria-controls="d-subject-menu" aria-expanded="false" />
                 <div id="d-subject-menu" class="doc-subject-menu hidden" role="listbox"></div>
               </div>
+              ${fieldError("d-issuer")}
             </div>`;
+    const sectionHead = (n, text, hint = "") => `<div class="doc-sec-head"><span class="doc-sec-num">${n}</span><span class="doc-sec-title">${text}</span>${hint ? `<span class="doc-sec-hint">${hint}</span>` : ""}</div>`;
+    const canUpload = can(user, "documents.upload");
+    const existingCount = isEdit ? generalDocAttachments(doc).length : 0;
     el.innerHTML = `
       <div id="doc-form-stage" class="doc-form-stage">
-        <div id="doc-form-card" class="card doc-form-card space-y-4">
+        <div id="doc-form-card" class="card doc-form-card doc-form-v2">
           <p class="section-title">${isEdit ? "تعديل وثيقة" : "إضافة وثيقة جديدة"}${outgoing ? " صادرة" : " واردة"}</p>
-          <div class="doc-form-grid">
-            ${outgoing ? `${toField}${subjectField}${titleField}` : `${titleField}${subjectField}${toField}`}
-            <div class="doc-form-pair">
-              <div>
-                ${fieldLabel("d-date", COLUMN_LABELS.issue_date, true)}
-                <input id="d-date" class="input-field" type="date" required aria-required="true" value="${escHtml(doc?.issue_date ?? (isEdit ? "" : todayIso()))}" />
-              </div>
-              <div>
-                ${fieldLabel("d-count", COLUMN_LABELS.doc_count, true)}
-                <input id="d-count" class="input-field" required aria-required="true" value="${escHtml(doc?.doc_count ?? "")}" />
-              </div>
-            </div>
-            <div>
-              ${fieldLabel("d-notes", "نبذة عامة عن الوثيقة")}
-              <textarea id="d-notes" class="input-field" style="height:70px;resize:none">${escHtml(doc?.notes ?? "")}</textarea>
-            </div>
-            <div>
-              ${fieldLabel("d-margin", "الهامش")}
-              <textarea id="d-margin" class="input-field" style="height:70px;resize:none">${escHtml(doc?.margin ?? "")}</textarea>
-            </div>
-          </div>
-          <div style="border-top:1px solid var(--ui-line);padding-top:12px">
-            <div style="display:flex;flex-direction:column;gap:12px">
+
+          <section class="doc-sec">
+            ${sectionHead(1, "بيانات الكتاب")}
+            <div class="doc-sec-row">
               <div class="doc-kind-field">
-                <span class="doc-kind-label" id="d-kind-label">نوع الوثيقة</span>
+                <span class="doc-field-label" id="d-kind-label">نوع الوثيقة</span>
                 <div class="doc-kind-seg" role="radiogroup" aria-labelledby="d-kind-label">
                   ${DOC_KINDS.map(kind => `<button type="button" class="doc-kind-option${docKind(doc) === kind ? " is-active" : ""}" role="radio" aria-checked="${docKind(doc) === kind}" data-kind="${escHtml(kind)}"><span class="doc-kind-dot ${kindClass(kind)}" aria-hidden="true"></span>${escHtml(kind)}</button>`).join("")}
                 </div>
               </div>
-              <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:13px;color:var(--ui-text)">
-                <input id="d-has-employees" type="checkbox" ${hasEmployeeLinks ? "checked" : ""}
-                  style="width:16px;height:16px;accent-color:var(--ui-accent)" />
-                هل لهذه الوثيقة ارتباط بموظفي الشعبة/الوحدة؟
-              </label>
+              <div class="doc-num-date">
+                <div>
+                  ${fieldLabel("d-count", COLUMN_LABELS.doc_count, true)}
+                  <input id="d-count" class="input-field" required aria-required="true" value="${escHtml(doc?.doc_count ?? "")}" />
+                  ${fieldError("d-count")}
+                </div>
+                <div>
+                  ${fieldLabel("d-date", COLUMN_LABELS.issue_date, true)}
+                  <input id="d-date" class="input-field" type="date" required aria-required="true" value="${escHtml(doc?.issue_date ?? (isEdit ? "" : todayIso()))}" />
+                  ${fieldError("d-date")}
+                </div>
+              </div>
             </div>
-            <div id="d-employee-linking" class="doc-link" style="display:${hasEmployeeLinks ? "flex" : "none"}">
+          </section>
+
+          <section class="doc-sec">
+            ${sectionHead(2, outgoing ? "من وإلى" : "الجهة المصدرة وإلى")}
+            <div class="doc-form-grid">${titleField}${toField}</div>
+          </section>
+
+          <section class="doc-sec">
+            ${sectionHead(3, "المحتوى")}
+            <div class="doc-form-grid">
+              ${subjectField}
+              <div>
+                ${fieldLabel("d-notes", "نبذة عامة عن الوثيقة")}
+                <textarea id="d-notes" class="input-field" style="height:64px;resize:none">${escHtml(doc?.notes ?? "")}</textarea>
+              </div>
+              <div>
+                ${fieldLabel("d-margin", "الهامش")}
+                <textarea id="d-margin" class="input-field" style="height:64px;resize:none">${escHtml(doc?.margin ?? "")}</textarea>
+              </div>
+            </div>
+          </section>
+
+          <section class="doc-sec">
+            ${sectionHead(4, "الموظفون المرتبطون", "اختياري، اتركها فارغة إذا الوثيقة ما تخص موظفين")}
+            <div id="d-employee-linking" class="doc-link">
               <div class="doc-link-head">
                 <div id="d-employee-chips" class="doc-chip-list"></div>
                 <span id="d-selected-count" class="badge badge-gray" style="flex:none">المحدد: ${selectedEmployeeIds.size}</span>
@@ -1190,17 +1218,48 @@ export async function renderDocuments(container, user, ctx) {
                 <button type="button" id="d-employee-clear" class="doc-link-clear">مسح الكل</button>
               </div>
             </div>
-          </div>
-          ${ATTACHMENT_BUTTONS(isEdit ? generalDocAttachments(doc).length : 0,
-            isEdit ? "اضغط «المرفقات» لإدارة الملفات، أو امسح وثيقة لإضافتها مباشرة" : "أضف المرفقات الآن، وتُحفظ مع الوثيقة عند الضغط على «حفظ»")}
-          <p id="d-required-hint" class="doc-required-hint" role="status" hidden></p>
-          <div class="flex gap-3 items-center">
-            <button id="btn-save-doc" class="btn-primary flex-1">حفظ</button>
+          </section>
+
+          <section class="doc-sec">
+            ${sectionHead(5, "المرفقات")}
+            <div id="d-dropzone" class="doc-dropzone">
+              <svg aria-hidden="true" viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M20 16v3a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-3"/></svg>
+              <p class="doc-dropzone-title">اسحب ملفات الكتاب وأفلتها هنا</p>
+              <p class="doc-dropzone-sub">PDF، صور، Word أو Excel، لحد 20 ملف</p>
+              <div class="doc-dropzone-actions">
+                <button type="button" id="d-manage-attachments" class="btn-secondary doc-att-button">
+                  ${ICONS.clip.replace("doc-clip-icon", "doc-att-icon")}
+                  <span>${isEdit ? "إدارة المرفقات" : "اختيار ملفات"}</span>
+                  <span class="badge ${existingCount ? "badge-green" : "badge-gray"} doc-att-count"><span dir="ltr">${existingCount}</span></span>
+                </button>
+                ${canUpload ? `<button type="button" id="d-scan-attachment" class="btn-secondary doc-att-button" title="مسح وثيقة ضوئياً وإضافتها إلى المرفقات">
+                  <svg aria-hidden="true" class="doc-att-icon" viewBox="0 0 24 24"><path d="M5 10V7a1.5 1.5 0 0 1 1.5-1.5h11A1.5 1.5 0 0 1 19 7v3"/><rect x="3" y="10" width="18" height="9" rx="2"/><path d="M3 14h18"/><path d="M6.5 16.5h6M17 16.5h.01"/></svg>
+                  <span>ماسح ضوئي</span>
+                </button>` : ""}
+              </div>
+            </div>
+            <ul id="d-pending-list" class="doc-thumb-grid" hidden></ul>
+            <div id="d-scan-progress" style="display:none;align-items:center;gap:14px;padding:12px 14px;margin-top:10px;border:1px solid var(--ui-line-strong);border-radius:10px;background:var(--ui-info-bg)">
+              <div id="d-scan-progress-bar" style="width:62px;height:62px;flex:none;display:grid;place-items:center;border-radius:50%;background:conic-gradient(#22c55e 0%,var(--ui-sunken) 0);transition:background .35s ease">
+                <div style="width:46px;height:46px;display:grid;place-items:center;border-radius:50%;background:var(--ui-sunken);box-shadow:inset 0 0 8px rgba(0,0,0,.35)">
+                  <span id="d-scan-progress-percent" dir="ltr" style="font-size:11px;font-weight:700;color:var(--ui-info)">0%</span>
+                </div>
+              </div>
+              <div>
+                <p style="font-size:12px;font-weight:700;color:var(--ui-text-strong);margin-bottom:3px">المسح الضوئي</p>
+                <span id="d-scan-progress-label" style="font-size:11px;color:var(--ui-info)">جاري بدء المسح الضوئي...</span>
+              </div>
+            </div>
+          </section>
+
+          <div class="doc-form-footer">
+            <button id="btn-save-doc" class="btn-primary doc-save-btn">
+              <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+              حفظ الوثيقة</button>
             <button id="btn-cancel-doc" class="btn-secondary">إلغاء</button>
+            <span id="d-required-hint" class="doc-required-hint" role="status" hidden></span>
+            ${isEdit && can(user, "documents.delete") ? `<button id="btn-delete-doc" class="btn-danger doc-delete-btn">حذف الوثيقة</button>` : ""}
           </div>
-          ${isEdit && can(user, "documents.delete") ? `<div style="border-top:1px solid var(--ui-line);padding-top:12px;display:flex;justify-content:flex-end">
-            <button id="btn-delete-doc" class="btn-danger px-4">حذف الوثيقة نهائياً</button>
-          </div>` : ""}
         </div>
       </div>`;
     if (!can(user, "documents.upload")) el.querySelector("#d-manage-attachments")?.remove();
@@ -1258,6 +1317,37 @@ export async function renderDocuments(container, user, ctx) {
       if (!subjectMenu.contains(event.target) && event.target !== subjectInput) hideSubjectMenu();
     }, { signal });
 
+    // Suggestions under «الجهة المصدرة» / «إلى» from the names used in earlier documents.
+    const bindPastSuggestions = (input, values) => {
+      const menu = el.querySelector(`#${input.id}-menu`);
+      if (!menu || values.length === 0) return;
+      const hide = () => { menu.classList.add("hidden"); input.setAttribute("aria-expanded", "false"); };
+      const show = () => {
+        const needle = input.value.trim().toLowerCase();
+        const matches = values.filter(value => value.toLowerCase().includes(needle) && value !== input.value.trim()).slice(0, 6);
+        menu.innerHTML = matches.map(value => `<div class="doc-subject-option" role="option">
+            <button type="button" class="doc-subject-pick" data-value="${escHtml(value)}">${escHtml(value)}</button></div>`).join("");
+        const open = matches.length > 0 && document.activeElement === input;
+        menu.classList.toggle("hidden", !open);
+        input.setAttribute("aria-expanded", String(open));
+        menu.querySelectorAll(".doc-subject-pick").forEach(button => {
+          button.addEventListener("mousedown", event => event.preventDefault());
+          button.addEventListener("click", () => {
+            input.value = button.dataset.value;
+            hide();
+            formDirty = true;
+            updateRequiredState();
+          });
+        });
+      };
+      input.addEventListener("focus", show);
+      input.addEventListener("input", show);
+      input.addEventListener("blur", hide);
+      input.addEventListener("keydown", event => { if (event.key === "Escape") hide(); });
+    };
+    bindPastSuggestions(el.querySelector("#d-title"), outgoing ? [] : pastValues("title"));
+    bindPastSuggestions(el.querySelector("#d-number"), outgoing ? pastValues("doc_number") : []);
+
     const collectDocData = () => ({
       title: el.querySelector("#d-title")?.value.trim() || "",
       doc_type: el.querySelector(".doc-kind-option.is-active")?.dataset.kind ?? "كتاب رسمي",
@@ -1268,7 +1358,7 @@ export async function renderDocuments(container, user, ctx) {
       margin: el.querySelector("#d-margin")?.value.trim() || null,
       is_internal_memo: el.querySelector(".doc-kind-option.is-active")?.dataset.kind === "مذكرة داخلية",
       notes: el.querySelector("#d-notes")?.value.trim() || null,
-      employee_ids: el.querySelector("#d-has-employees")?.checked ? [...selectedEmployeeIds].sort((a, b) => a - b) : [],
+      employee_ids: [...selectedEmployeeIds].sort((a, b) => a - b),
     });
     const initialDocData = JSON.stringify(collectDocData());
     const hasUnsavedDocChanges = () =>
@@ -1294,12 +1384,16 @@ export async function renderDocuments(container, user, ctx) {
         touchedMissing ||= invalid;
         field.toggleAttribute("aria-invalid", invalid);
       });
-      saveButton.disabled = missing.length > 0;
-      saveButton.title = missing.length ? "أكمل الحقول المطلوبة أولاً" : "";
-      hint.hidden = missing.length === 0;
-      // A quiet note while the form is being filled; red only for a field that was left empty.
+      // Saving stays possible; a field left empty turns red with a line under it.
+      requiredDocFields.forEach(([selector]) => {
+        const error = el.querySelector(`[data-error-for="${selector.slice(1)}"]`);
+        if (error) error.hidden = !el.querySelector(selector).hasAttribute("aria-invalid");
+      });
+      const touchedCount = requiredDocFields.filter(([selector]) => el.querySelector(selector).hasAttribute("aria-invalid")).length;
+      hint.hidden = touchedCount === 0;
       hint.classList.toggle("is-error", touchedMissing);
-      hint.textContent = missing.length ? `لحفظ الوثيقة أكمل: ${missing.map(([, label]) => label).join("، ")}` : "";
+      hint.textContent = touchedCount ? `${touchedCount === 1 ? "خانة واحدة ناقصة" : `${touchedCount} خانات ناقصة`}، مؤشرة بالأحمر` : "";
+      saveButton.disabled = false;
     };
     const rememberSubject = async subject => {
       if (!subject || documentTypes.includes(subject)) return;
@@ -1310,7 +1404,6 @@ export async function renderDocuments(container, user, ctx) {
       if (missing.length) {
         missing.forEach(([selector]) => { el.querySelector(selector).dataset.touched = "1"; });
         updateRequiredState();
-        showToast(`لا يمكن حفظ الوثيقة قبل إكمال: ${missing.map(([, label]) => label).join("، ")}`, "error");
         el.querySelector(missing[0][0])?.focus();
         return false;
       }
@@ -1384,8 +1477,6 @@ export async function renderDocuments(container, user, ctx) {
 
     // Employees: the selected ones show as chips. Typing shows a short list of matches under the
     // search box (no long list of everyone), and the group buttons add many employees at once.
-    const hasEmployeesCheckbox = el.querySelector("#d-has-employees");
-    const employeeLinking = el.querySelector("#d-employee-linking");
     const employeeSearch = el.querySelector("#d-employee-search");
     const employeeMenu = el.querySelector("#d-employee-menu");
     const employeeById = id => employees.find(employee => employee.id === id);
@@ -1481,13 +1572,6 @@ export async function renderDocuments(container, user, ctx) {
       });
     };
     renderEmployeeChips();
-    hasEmployeesCheckbox.addEventListener("change", () => {
-      employeeLinking.style.display = hasEmployeesCheckbox.checked ? "flex" : "none";
-      if (!hasEmployeesCheckbox.checked) {
-        selectedEmployeeIds.clear();
-        renderEmployeeChips();
-      }
-    });
     el.querySelector("#d-employee-clear").addEventListener("click", () => {
       selectedEmployeeIds.clear();
       formDirty = true;
@@ -1508,17 +1592,35 @@ export async function renderDocuments(container, user, ctx) {
     });
 
     const pendingName = path => String(path).split(/[\\/]/).pop();
+    const IMAGE_EXTENSIONS = ["JPG", "JPEG", "PNG", "BMP", "WEBP", "TIF", "TIFF"];
+    const thumbUrls = new Map();
+    const loadThumb = async path => {
+      if (thumbUrls.has(path)) return;
+      thumbUrls.set(path, "");
+      try {
+        const bytes = await api.imagePreview(path);
+        thumbUrls.set(path, URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: "image/jpeg" })));
+        renderPendingAttachments();
+      } catch { /* the tile keeps its file-type badge */ }
+    };
     const renderPendingAttachments = () => {
       setAttachmentBadge(el, pendingAttachments.length);
       const list = el.querySelector("#d-pending-list");
       list.hidden = pendingAttachments.length === 0;
+      el.querySelector("#d-dropzone")?.classList.toggle("has-files", pendingAttachments.length > 0);
       list.innerHTML = pendingAttachments.map((path, index) => {
         const name = pendingName(path);
         const extension = name.includes(".") ? name.split(".").pop().toUpperCase() : "ملف";
-        return `<li class="doc-pending-item" title="${escHtml(path)}">
-          <span class="doc-pending-ext">${escHtml(extension)}</span>
-          <span class="doc-pending-name">${escHtml(name)}</span>
-          <button type="button" class="doc-pending-remove" data-index="${index}" aria-label="إزالة ${escHtml(name)}" title="إزالة">✕</button>
+        const isImage = IMAGE_EXTENSIONS.includes(extension);
+        if (isImage) loadThumb(path);
+        const url = thumbUrls.get(path);
+        return `<li class="doc-thumb doc-pending-item" title="${escHtml(path)}">
+          <span class="doc-thumb-preview${url ? "" : ` is-${extension === "PDF" ? "pdf" : "file"}`}">
+            ${url ? `<img src="${url}" alt="" />` : `<span class="doc-thumb-ext">${escHtml(extension)}</span>`}
+          </span>
+          <span class="doc-thumb-name">${escHtml(name)}</span>
+          <span class="doc-thumb-order">${index + 1}</span>
+          <button type="button" class="doc-pending-remove doc-thumb-remove" data-index="${index}" aria-label="إزالة ${escHtml(name)}" title="إزالة">✕</button>
         </li>`;
       }).join("");
       list.querySelectorAll(".doc-pending-remove").forEach(button => button.addEventListener("click", () => {
@@ -1534,6 +1636,23 @@ export async function renderDocuments(container, user, ctx) {
       formDirty = true;
       renderPendingAttachments();
     };
+    const dropzone = el.querySelector("#d-dropzone");
+    if (dropzone && canUpload) {
+      ["dragenter", "dragover"].forEach(type => dropzone.addEventListener(type, event => { event.preventDefault(); dropzone.classList.add("is-over"); }, { signal }));
+      ["dragleave", "drop"].forEach(type => dropzone.addEventListener(type, () => dropzone.classList.remove("is-over"), { signal }));
+      import("@tauri-apps/api/webview").then(({ getCurrentWebview }) => getCurrentWebview().onDragDropEvent(event => {
+        if (!document.body.contains(dropzone)) return;
+        const { type, paths = [] } = event.payload ?? {};
+        if (type === "over" || type === "enter") dropzone.classList.add("is-over");
+        else dropzone.classList.remove("is-over");
+        if (type !== "drop" || !paths.length) return;
+        const allowed = paths.filter(path => DOCUMENT_EXTENSIONS.includes(String(path).split(".").pop().toLowerCase()));
+        if (allowed.length < paths.length) showToast("بعض الملفات ليست PDF أو صورة، فلم تُضف", "warn");
+        if (!allowed.length) return;
+        if (isEdit) showToast("لإضافة ملفات لوثيقة محفوظة استخدم «إدارة المرفقات»", "warn");
+        else addPendingAttachments(allowed);
+      })).then(unlisten => signal.addEventListener("abort", () => unlisten?.())).catch(() => {});
+    }
     el.querySelector("#d-manage-attachments")?.addEventListener("click", async () => {
       if (isEdit) {
         openAttachmentManager(doc.id, false);
