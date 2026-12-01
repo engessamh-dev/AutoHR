@@ -1,4 +1,5 @@
 import { api } from "../api.js";
+import { can } from "../permissions.js";
 import { escHtml, formatDate, showToast } from "../utils.js";
 import { save } from "@tauri-apps/plugin-dialog";
 import { missingFields, maritalLabel } from "./employees.js";
@@ -465,7 +466,8 @@ const DOCS_OPTIONS = [["all", "كل المستمسكات"], ["alerts", "منته
 const DATA_OPTIONS = [["all", "كل البيانات"], ["missing", "بياناته ناقصة"], ["complete", "بياناته كاملة"]];
 const optionsHtml = (options, chosen) => options.map(([value, label]) => `<option value="${value}" ${value === chosen ? "selected" : ""}>${label}</option>`).join("");
 
-export async function renderReports(container) {
+export async function renderReports(container, user) {
+  const canExport = can(user, "reports.export");
   window.autohrCanLeaveCurrentScreen = null;
   const [employees, company] = await Promise.all([api.listEmployees(), api.getCompanyConfig().catch(() => null), loadAlertRules()]);
   const alertsById = new Map();
@@ -499,9 +501,9 @@ export async function renderReports(container) {
         <div class="report-actions">
           <button type="button" id="report-save" class="btn-secondary" title="يحفظ الأعمدة والفلاتر ليفتح بها التقرير لاحقاً">حفظ الإعداد</button>
           <button type="button" id="report-reset" class="btn-secondary">استعادة الافتراضي</button>
-          <button type="button" id="report-print" class="btn-secondary">طباعة</button>
+          ${canExport ? `<button type="button" id="report-print" class="btn-secondary">طباعة</button>
           <button type="button" id="report-word" class="btn-secondary" title="ملف Word يمكن تعديله، فيه جدول الموظفين فقط">تصدير Word</button>
-          <button type="button" id="report-excel" class="btn-primary">تصدير Excel</button>
+          <button type="button" id="report-excel" class="btn-primary">تصدير Excel</button>` : `<span class="view-only-note">معاينة فقط</span>`}
         </div>
       </div>
 
@@ -682,7 +684,7 @@ export async function renderReports(container) {
     if (!chosen.length) { showToast("حدد موظفاً واحداً على الأقل من الجدول", "warn"); return false; }
     return true;
   };
-  $("#report-excel").addEventListener("click", async () => {
+  $("#report-excel")?.addEventListener("click", async () => {
     const report = current();
     if (!readyToOutput(report)) return;
     try {
@@ -691,7 +693,7 @@ export async function renderReports(container) {
       showToast(typeof error === "string" ? error : error?.message ?? "تعذر تصدير Excel", "error");
     }
   });
-  $("#report-word").addEventListener("click", async () => {
+  $("#report-word")?.addEventListener("click", async () => {
     const report = current();
     if (!readyToOutput(report)) return;
     try {
@@ -700,7 +702,7 @@ export async function renderReports(container) {
       showToast(typeof error === "string" ? error : error?.message ?? "تعذر تصدير Word", "error");
     }
   });
-  $("#report-print").addEventListener("click", async () => {
+  $("#report-print")?.addEventListener("click", async () => {
     const report = current();
     if (!readyToOutput(report)) return;
     try {

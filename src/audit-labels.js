@@ -134,7 +134,7 @@ const PERMISSIONS = {
   "dashboard.view": "عرض الرئيسية", "employees.view": "عرض الموظفين", "employees.create": "إضافة موظفين",
   "employees.edit": "تعديل الموظفين", "employees.delete": "حذف الموظفين", "documents.view": "عرض الأرشيف",
   "documents.manage": "إدارة الأرشيف", "documents.upload": "رفع الملفات", "documents.download": "تحميل الملفات",
-  "documents.delete": "حذف الوثائق", "documents.print": "الطباعة", "users.manage": "إدارة المستخدمين",
+  "documents.delete": "حذف الوثائق", "documents.print": "الطباعة", "reports.export": "طباعة التقارير وتصديرها", "users.manage": "إدارة المستخدمين",
   "users.assign_system_admin": "تعيين مسؤول النظام", "audit.view": "سجل النظام", "settings.manage": "الإعدادات",
   "backups.manage": "النسخ الاحتياطية", "backups.restore": "استعادة النسخ",
 };

@@ -426,16 +426,18 @@ pub fn role_permissions(role: &str) -> &'static [&'static str] {
         "system_admin" => &[
             "dashboard.view", "employees.view", "employees.create", "employees.edit", "employees.delete",
             "documents.view", "documents.manage", "documents.upload", "documents.download", "documents.delete", "documents.print",
-            "users.manage", "users.assign_system_admin", "audit.view", "settings.manage", "backups.manage", "backups.restore",
+            "reports.export", "users.manage", "users.assign_system_admin", "audit.view", "settings.manage", "backups.manage", "backups.restore",
         ],
         // Three roles since v8: «مسؤول» (system_admin), «موظف» (archive_officer), «مشاهد» (viewer).
         // The former «مسؤول الأرشيف» (archive_admin) became «موظف»; see db::upgrade_to_v8.
         "archive_officer" => &[
             "dashboard.view", "employees.view", "employees.create", "employees.edit",
-            "documents.view", "documents.upload", "documents.download", "documents.print",
+            "documents.view", "documents.upload", "documents.download", "documents.print", "reports.export",
         ],
+        // The lowest level, view only: sees employees and the archive and previews attachments in
+        // the program; no printing, downloading or exporting unless an admin ticks those rows.
         "viewer" => &[
-            "dashboard.view", "employees.view", "documents.view", "documents.download", "documents.print",
+            "dashboard.view", "employees.view", "documents.view",
         ],
         _ => &[],
     }
@@ -446,6 +448,7 @@ pub fn role_permissions(role: &str) -> &'static [&'static str] {
 pub const PERMISSION_GROUPS: &[(&str, &[&str])] = &[
     ("view", &["dashboard.view", "employees.view", "documents.view"]),
     ("print", &["documents.download", "documents.print"]),
+    ("reports", &["reports.export"]),
     ("employees_edit", &["employees.create", "employees.edit"]),
     ("upload", &["documents.upload"]),
     ("correspondence", &["documents.manage"]),
@@ -453,8 +456,11 @@ pub const PERMISSION_GROUPS: &[(&str, &[&str])] = &[
     ("audit", &["audit.view"]),
     ("admin", &["users.manage", "settings.manage", "backups.manage"]),
 ];
-pub const EDITABLE_GROUPS: &[&str] = &["print", "employees_edit", "upload", "correspondence", "delete", "audit"];
+pub const EDITABLE_GROUPS: &[&str] = &["print", "reports", "employees_edit", "upload", "correspondence", "delete", "audit"];
 const ROLE_PERMISSIONS_KEY: &str = "role_permissions";
+/// Saved choices without this version came before the «reports» row, when printing and exporting
+/// reports was open to every role.
+const ROLE_PERMISSIONS_VERSION: u64 = 2;
 
 /// Which editable rows «موظف» and «مشاهد» have.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -481,10 +487,22 @@ fn clean_groups(groups: &[String]) -> Vec<String> {
 pub fn role_groups(conn: &Connection) -> RoleGroups {
     let saved = if crate::integrity::setting_trusted(conn, ROLE_PERMISSIONS_KEY) {
         get_setting(conn, ROLE_PERMISSIONS_KEY).ok().flatten()
-            .and_then(|value| serde_json::from_str::<RoleGroups>(&value).ok())
+            .and_then(|value| serde_json::from_str::<serde_json::Value>(&value).ok())
     } else { None };
+    let saved = saved.and_then(|value| {
+        let version = value.get("version").and_then(|v| v.as_u64()).unwrap_or(1);
+        serde_json::from_value::<RoleGroups>(value).ok().map(|groups| (groups, version))
+    });
     match saved {
-        Some(groups) => RoleGroups { archive_officer: clean_groups(&groups.archive_officer), viewer: clean_groups(&groups.viewer) },
+        Some((mut groups, version)) => {
+            if version < ROLE_PERMISSIONS_VERSION {
+                // An older saved choice keeps what each role could do then: «موظف» keeps report
+                // export, and «مشاهد» keeps it only if the admin had given it printing.
+                groups.archive_officer.push("reports".into());
+                if groups.viewer.iter().any(|g| g == "print") { groups.viewer.push("reports".into()); }
+            }
+            RoleGroups { archive_officer: clean_groups(&groups.archive_officer), viewer: clean_groups(&groups.viewer) }
+        }
         None => RoleGroups { archive_officer: built_in_groups("archive_officer"), viewer: built_in_groups("viewer") },
     }
 }
@@ -507,6 +525,7 @@ fn arabic_groups(groups: &[String]) -> String {
     fn label(id: &str) -> &str {
         match id {
             "print" => "الطباعة وتحميل المرفقات",
+            "reports" => "طباعة التقارير وتصديرها",
             "employees_edit" => "إضافة الموظفين وتعديلهم",
             "upload" => "رفع المرفقات ومسحها ضوئيًا",
             "correspondence" => "الوارد والصادر",
@@ -516,14 +535,16 @@ fn arabic_groups(groups: &[String]) -> String {
         }
     }
     let names: Vec<&str> = groups.iter().map(|g| label(g)).collect();
-    if names.is_empty() { "العرض فقط".into() } else { names.join("، ") }
+    if names.is_empty() { "المعاينة فقط".into() } else { names.join("، ") }
 }
 
 pub fn set_role_groups(conn: &Connection, caller: &str, groups: RoleGroups) -> AppResult<RoleGroups> {
     assert_permission(conn, caller, "users.assign_system_admin")?;
     let next = RoleGroups { archive_officer: clean_groups(&groups.archive_officer), viewer: clean_groups(&groups.viewer) };
     let before = role_groups(conn);
-    set_setting(conn, ROLE_PERMISSIONS_KEY, &serde_json::to_string(&next).map_err(|e| AppError::Other(e.to_string()))?)?;
+    let mut stored = serde_json::to_value(&next).map_err(|e| AppError::Other(e.to_string()))?;
+    stored["version"] = serde_json::json!(ROLE_PERMISSIONS_VERSION);
+    set_setting(conn, ROLE_PERMISSIONS_KEY, &stored.to_string())?;
     // In the system log in Arabic: «موظف: الطباعة وتحميل المرفقات، …».
     let named = |groups: &RoleGroups| serde_json::json!({
         "موظف": arabic_groups(&groups.archive_officer),
@@ -2674,15 +2695,17 @@ mod auth_tests {
     }
 
     #[test]
-    fn viewer_can_view_print_and_download_but_cannot_modify() {
+    fn viewer_is_view_only_by_default() {
         let conn = auth_db();
         conn.execute(
             "INSERT INTO users(username,password,role) VALUES('viewer',?1,'viewer')",
             params![hash_password("viewer-password").unwrap()],
         ).unwrap();
-        assert!(assert_permission(&conn, "viewer", "documents.print").is_ok());
         assert!(assert_permission(&conn, "viewer", "documents.view").is_ok());
-        assert!(assert_permission(&conn, "viewer", "documents.download").is_ok());
+        assert!(assert_permission(&conn, "viewer", "employees.view").is_ok());
+        assert!(assert_permission(&conn, "viewer", "documents.print").is_err());
+        assert!(assert_permission(&conn, "viewer", "documents.download").is_err());
+        assert!(assert_permission(&conn, "viewer", "employees.edit").is_err());
         assert!(assert_permission(&conn, "viewer", "documents.upload").is_err());
         assert!(assert_permission(&conn, "viewer", "documents.delete").is_err());
         assert!(assert_permission(&conn, "viewer", "audit.view").is_err());
@@ -2745,8 +2768,9 @@ mod auth_tests {
         conn.execute_batch("CREATE TABLE IF NOT EXISTS app_settings(key TEXT PRIMARY KEY, value TEXT NOT NULL DEFAULT '')").unwrap();
         let _ = add_users(&conn, &[("admin", "system_admin"), ("clerk", "archive_officer")]);
         // Built-in: «موظف» edits employees but cannot delete or see the system log.
-        assert_eq!(role_groups(&conn).archive_officer, vec!["print", "employees_edit", "upload"]);
-        assert_eq!(role_groups(&conn).viewer, vec!["print"]);
+        assert_eq!(role_groups(&conn).archive_officer, vec!["print", "reports", "employees_edit", "upload"]);
+        assert_eq!(role_groups(&conn).viewer, Vec::<String>::new());
+        assert!(assert_permission(&conn, "clerk", "reports.export").is_ok());
         assert!(assert_permission(&conn, "clerk", "employees.delete").is_err());
         assert!(assert_permission(&conn, "clerk", "audit.view").is_err());
 
@@ -2768,10 +2792,31 @@ mod auth_tests {
         assert!(assert_permission(&conn, "admin", "backups.restore").is_ok());
         let details: String = conn.query_row(
             "SELECT details FROM activity_log WHERE action='UPDATE_ROLE_PERMISSIONS' ORDER BY id DESC LIMIT 1", [], |r| r.get(0)).unwrap();
-        assert!(details.contains("مشاهد") && details.contains("العرض فقط"), "{details}");
+        assert!(details.contains("موظف"), "{details}");
+        assert_eq!(arabic_groups(&[]), "المعاينة فقط");
         // The user list carries the new permissions.
         let clerk = list_users(&conn).unwrap().into_iter().find(|u| u.username == "clerk").unwrap();
         assert!(clerk.permissions.iter().any(|p| p == "employees.delete"));
+    }
+
+    #[test]
+    fn a_choice_saved_before_the_reports_row_keeps_report_export_where_it_was() {
+        let conn = auth_db();
+        conn.execute_batch("CREATE TABLE IF NOT EXISTS app_settings(key TEXT PRIMARY KEY, value TEXT NOT NULL DEFAULT '')").unwrap();
+        let _ = add_users(&conn, &[("admin", "system_admin"), ("clerk", "archive_officer"), ("viewer", "viewer")]);
+        // Saved by an older version: no «version», and no «reports» row existed.
+        set_setting(&conn, ROLE_PERMISSIONS_KEY, r#"{"archive_officer":["employees_edit"],"viewer":["print"]}"#).unwrap();
+        assert_eq!(role_groups(&conn).archive_officer, vec!["reports", "employees_edit"]);
+        assert_eq!(role_groups(&conn).viewer, vec!["print", "reports"]);
+        set_setting(&conn, ROLE_PERMISSIONS_KEY, r#"{"archive_officer":["employees_edit"],"viewer":[]}"#).unwrap();
+        assert!(assert_permission(&conn, "viewer", "reports.export").is_err());
+        assert!(assert_permission(&conn, "clerk", "reports.export").is_ok());
+        // Saved now: taken as it is.
+        set_role_groups(&conn, "admin", RoleGroups { archive_officer: vec!["employees_edit".into()], viewer: vec!["print".into()] }).unwrap();
+        assert_eq!(role_groups(&conn).archive_officer, vec!["employees_edit"]);
+        assert_eq!(role_groups(&conn).viewer, vec!["print"]);
+        assert!(assert_permission(&conn, "clerk", "reports.export").is_err());
+        assert!(assert_permission(&conn, "viewer", "documents.print").is_ok());
     }
 
     #[test]
@@ -4390,7 +4435,7 @@ mod phase3_security_tests {
     #[test]
     fn role_boundaries_match_phase_three() {
         let viewer = role_permissions("viewer");
-        assert!(viewer.contains(&"documents.view") && viewer.contains(&"documents.print") && viewer.contains(&"documents.download"));
+        assert_eq!(viewer, &["dashboard.view", "employees.view", "documents.view"], "view only");
         let officer = role_permissions("archive_officer");
         assert!(officer.contains(&"documents.upload") && !officer.contains(&"documents.delete"));
         assert!(role_permissions("archive_admin").is_empty(), "removed in v8");

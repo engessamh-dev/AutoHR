@@ -83,7 +83,7 @@ test("states, dates and the roles table are shown; search appears only for a lon
   await expect(page.locator(".table-row", { hasText: "it.manager" })).toContainText("2026/11/20 08:15");
   await expect(page.locator("#user-search")).toHaveCount(0);
   await expect(page.getByText("5 من 10 مستخدمين")).toBeVisible();
-  await expect(page.locator(".users-matrix tbody tr")).toHaveCount(8);
+  await expect(page.locator(".users-matrix tbody tr")).toHaveCount(9);
 });
 
 test("deleting asks on a red button that names the action", async ({ page }) => {
@@ -157,8 +157,8 @@ test("«ماذا يستطيع كل دور» can be changed by a System Admin for
     await window.renderActual("users");
   });
   const matrix = page.locator(".users-matrix");
-  // «مسؤول», viewing and the admin row are fixed; six rows × two roles can be ticked.
-  await expect(matrix.locator("input[type=checkbox]")).toHaveCount(12);
+  // «مسؤول», viewing and the admin row are fixed; seven rows × two roles can be ticked.
+  await expect(matrix.locator("input[type=checkbox]")).toHaveCount(14);
   await expect(matrix.locator('input[data-role="system_admin"]')).toHaveCount(0);
   await expect(matrix.locator('input[data-group="view"], input[data-group="admin"]')).toHaveCount(0);
   const save = page.locator("#btn-save-roles");
@@ -172,8 +172,19 @@ test("«ماذا يستطيع كل دور» can be changed by a System Admin for
   await expect(save).toBeDisabled();
   // The role cards follow the new choice.
   await page.locator("#btn-add-user").click();
-  await expect(page.locator(".role-card:has(input[value=viewer])")).toContainText("يعرض الموظفين والأرشيف فقط.");
+  await expect(page.locator(".role-card:has(input[value=viewer])")).toContainText("للمعاينة فقط");
   await expect(page.locator(".role-card:has(input[value=archive_officer])")).toContainText("الحذف");
+});
+
+test("«مشاهد» is the lowest level: view only unless an admin ticks more", async ({ page }) => {
+  const matrix = page.locator(".users-matrix");
+  await expect(matrix.locator("tr", { hasText: "طباعة التقارير وتصديرها" })).toHaveCount(1);
+  await expect(matrix.locator('input[data-role="viewer"]:checked')).toHaveCount(0);
+  await expect(matrix.locator('input[data-role="archive_officer"][data-group="reports"]')).toBeChecked();
+  await page.locator("#btn-add-user").click();
+  const viewer = page.locator(".role-card:has(input[value=viewer])");
+  await expect(viewer).toContainText("أقل مستوى");
+  await expect(viewer).toContainText("لا يطبع ولا يحمّل ولا يصدّر");
 });
 
 test("an admin without the System Admin permission sees the table but cannot change it", async ({ page }) => {

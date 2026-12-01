@@ -20,7 +20,7 @@ window.calls=[];window.result=null;window.failure=null;window.reliable=true;wind
 window.settings={enabled:true,auto_detect:true,enhancement:0,confidence_threshold:.65,quality:94};
 const employee={photo_path:"Files/Employees/1/Photo/photo.jpg",photo_full_path:"synthetic-photo",id:1,full_name:"Synthetic Employee",gender:"ذكر",marital_status:"متزوج",is_active:1,civil_id_front_path:"Files/Employees/1/Documents/NationalCard/card.jpg",civil_id_front_full_path:"synthetic",spouses:JSON.stringify([{name:"Synthetic Spouse"}]),family_members:JSON.stringify([{name:"Synthetic Family"}]),vehicles:"[]",attachment_paths:"[]"};
 const doc={id:1,title:"Synthetic Document",attachment_paths:["Files/GeneralDocs/1/document.jpg"],employee_ids:[]};
-const permissions=["dashboard.view","employees.view","employees.edit","employees.create","documents.view","documents.upload","documents.download","documents.delete","documents.print","documents.manage","settings.manage"];
+const permissions=["dashboard.view","employees.view","employees.edit","employees.create","documents.view","documents.upload","documents.download","documents.delete","documents.print","documents.manage","settings.manage","reports.export"];
 window.__TAURI_INTERNALS__={convertFileSrc:()=>canvas.toDataURL("image/jpeg"),invoke:async(command,args)=>{
   // The duplicate-upload check runs before every upload; not recorded, so call lists stay as they were.
   if(command==="cmd_find_duplicate_upload")return [];
