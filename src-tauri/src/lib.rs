@@ -597,10 +597,22 @@ struct FirstRunState { needs_admin: bool }
     authorize(&conn, &sess, "users.assign_system_admin")?;
     Ok(account::recovery_status(&conn))
 }
-#[tauri::command] fn cmd_regenerate_recovery_code(state: State<DbState>, sess: State<SessionState>) -> Result<String, AppError> {
+// A new recovery code is shown first (prepare) and replaces the old one only on «تم» (confirm);
+// «إلغاء» or closing the dialog (cancel) keeps the old code.
+#[tauri::command] fn cmd_prepare_recovery_code(state: State<DbState>, sess: State<SessionState>) -> Result<String, AppError> {
     let conn = state.conn()?;
     let user = session_user(&sess)?;
-    account::regenerate_recovery_code(&conn, &user)
+    account::prepare_recovery_code(&conn, &user)
+}
+#[tauri::command] fn cmd_confirm_recovery_code(state: State<DbState>, sess: State<SessionState>) -> Result<(), AppError> {
+    let conn = state.conn()?;
+    let user = session_user(&sess)?;
+    account::confirm_recovery_code(&conn, &user)
+}
+#[tauri::command] fn cmd_cancel_recovery_code(sess: State<SessionState>) -> Result<(), AppError> {
+    session_user(&sess)?;
+    account::cancel_recovery_code();
+    Ok(())
 }
 #[tauri::command] fn cmd_recover_admin_password(state: State<DbState>, code: String, new_password: String) -> Result<account::RecoveryResult, AppError> {
     account::recover_admin_password(&*state.conn()?, &code, &new_password)
@@ -1788,7 +1800,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             cmd_login, cmd_change_password, cmd_logout,
             cmd_get_first_run_state, cmd_complete_first_run, cmd_get_password_policy, cmd_set_password_policy, cmd_get_role_permissions, cmd_set_role_permissions,
-            cmd_get_recovery_options, cmd_new_unlock_challenge, cmd_unlock_admin, cmd_get_recovery_status, cmd_regenerate_recovery_code, cmd_recover_admin_password,
+            cmd_get_recovery_options, cmd_new_unlock_challenge, cmd_unlock_admin, cmd_get_recovery_status, cmd_prepare_recovery_code, cmd_confirm_recovery_code, cmd_cancel_recovery_code, cmd_recover_admin_password,
             cmd_get_company_config, cmd_get_public_company_config, cmd_update_company_config,
             cmd_next_employee_number,
             cmd_list_employees, cmd_get_employee,

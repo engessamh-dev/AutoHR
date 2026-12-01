@@ -522,30 +522,58 @@ async function renderSecurity(host, recoveryHost, onPolicyChange) {
   });
 
   recoveryHost?.querySelector("#btn-new-recovery")?.addEventListener("click", async () => {
-    const ok = await confirmAction("سيتوقف الرمز القديم فورًا، ويُعرض رمز جديد مرة واحدة فقط. هل تريد المتابعة؟",
-      { title: "رمز استعادة جديد", confirmLabel: "إنشاء رمز جديد" });
-    if (!ok) return;
+    let code;
     try {
-      const code = await api.regenerateRecoveryCode();
-      const status = await api.getRecoveryStatus().catch(() => ({ admin: "" }));
-      const overlay = document.createElement("div");
-      overlay.className = "recovery-overlay";
-      overlay.setAttribute("dir", "rtl");
-      overlay.innerHTML = `<div class="card app-dialog recovery-dialog" role="dialog" aria-modal="true">
-        <p class="dialog-title">رمز الاستعادة الجديد</p>
-        <p class="text-sm leading-7">اطبعه أو اكتبه واحفظه في مكان آمن. <strong>لن يظهر مرة أخرى.</strong></p>
-        <div class="recovery-code-box"><p class="recovery-code-user">الحساب: <bdi dir="ltr">${escHtml(status.admin)}</bdi></p><p class="recovery-code" dir="ltr">${escHtml(code)}</p></div>
-        <div class="flex gap-3 flex-wrap"><button type="button" data-print class="btn-secondary">طباعة</button><button type="button" data-copy class="btn-secondary">نسخ</button></div>
-        <label class="role-card" style="align-items:center"><input type="checkbox" data-saved style="margin-top:0" /><span class="role-card-name">حفظت الرمز في مكان آمن</span></label>
-        <button type="button" data-done class="btn-primary" disabled>تم</button>
-      </div>`;
-      document.body.append(overlay);
-      overlay.querySelector("[data-print]").addEventListener("click", () => printRecoveryCode(status.admin, code));
-      overlay.querySelector("[data-copy]").addEventListener("click", () => copyText(code));
-      overlay.querySelector("[data-saved]").addEventListener("change", e => { overlay.querySelector("[data-done]").disabled = !e.target.checked; });
-      overlay.querySelector("[data-done]").addEventListener("click", () => { overlay.remove(); renderSecurity(host, recoveryHost, onPolicyChange); });
+      code = await api.prepareRecoveryCode();
     } catch (err) {
       showToast(errorText(err), "error");
+      return;
     }
+    const status = await api.getRecoveryStatus().catch(() => ({ admin: "", exists: false }));
+    const overlay = document.createElement("div");
+    overlay.className = "recovery-overlay";
+    overlay.setAttribute("dir", "rtl");
+    overlay.innerHTML = `<div class="card app-dialog recovery-dialog" role="dialog" aria-modal="true" aria-labelledby="new-recovery-title">
+      <div class="recovery-dialog-head"><p id="new-recovery-title" class="dialog-title">رمز الاستعادة الجديد</p>
+        <button type="button" data-cancel-x class="icon-btn" aria-label="إغلاق دون اعتماد الرمز" title="إغلاق دون اعتماد الرمز">✕</button></div>
+      <p class="text-sm leading-7">اطبعه أو اكتبه واحفظه في مكان آمن. <strong>لن يظهر مرة أخرى.</strong></p>
+      <div class="recovery-code-box"><p class="recovery-code-user">الحساب: <bdi dir="ltr">${escHtml(status.admin)}</bdi></p><p class="recovery-code" dir="ltr">${escHtml(code)}</p></div>
+      <div class="flex gap-3 flex-wrap"><button type="button" data-print class="btn-secondary">طباعة</button><button type="button" data-copy class="btn-secondary">نسخ</button></div>
+      <p class="recovery-pending-note" role="note">${status.exists
+        ? "لم يُعتمد هذا الرمز بعد: يبقى الرمز السابق صالحًا حتى تضغط «تم». إذا أغلقت النافذة أو ضغطت «إلغاء» يُلغى هذا الرمز ويبقى السابق."
+        : "لم يُعتمد هذا الرمز بعد: لا يعمل إلا بعد أن تضغط «تم». إذا أغلقت النافذة أو ضغطت «إلغاء» يُلغى هذا الرمز."}</p>
+      <label class="role-card" style="align-items:center"><input type="checkbox" data-saved style="margin-top:0" /><span class="role-card-name">حفظت الرمز في مكان آمن</span></label>
+      <p data-error class="text-autohr-red text-sm hidden" role="alert"></p>
+      <div class="recovery-dialog-actions"><button type="button" data-done class="btn-primary" disabled>تم، اعتمد الرمز الجديد</button><button type="button" data-cancel class="btn-secondary">إلغاء</button></div>
+    </div>`;
+    document.body.append(overlay);
+    const close = () => { overlay.remove(); document.removeEventListener("keydown", onKey); };
+    const cancel = async () => {
+      close();
+      try { await api.cancelRecoveryCode(); } catch { /* the code was never saved; nothing to undo */ }
+      showToast(status.exists ? "أُلغي الرمز الجديد، ويبقى الرمز السابق صالحًا" : "أُلغي الرمز الجديد");
+    };
+    const onKey = event => { if (event.key === "Escape") cancel(); };
+    document.addEventListener("keydown", onKey);
+    overlay.querySelector("[data-print]").addEventListener("click", () => printRecoveryCode(status.admin, code));
+    overlay.querySelector("[data-copy]").addEventListener("click", () => copyText(code));
+    overlay.querySelector("[data-saved]").addEventListener("change", e => { overlay.querySelector("[data-done]").disabled = !e.target.checked; });
+    overlay.querySelector("[data-cancel]").addEventListener("click", cancel);
+    overlay.querySelector("[data-cancel-x]").addEventListener("click", cancel);
+    overlay.querySelector("[data-done]").addEventListener("click", async () => {
+      const done = overlay.querySelector("[data-done]");
+      done.disabled = true;
+      try {
+        await api.confirmRecoveryCode();
+        close();
+        showToast("اعتُمد رمز الاستعادة الجديد، وتوقف الرمز السابق");
+        renderSecurity(host, recoveryHost, onPolicyChange);
+      } catch (err) {
+        const box = overlay.querySelector("[data-error]");
+        box.textContent = errorText(err);
+        box.classList.remove("hidden");
+        done.disabled = false;
+      }
+    });
   });
 }

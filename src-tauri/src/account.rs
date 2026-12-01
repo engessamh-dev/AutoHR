@@ -372,12 +372,55 @@ pub fn recovery_status(conn: &Connection) -> RecoveryStatus {
     }
 }
 
-/// «إنشاء رمز استعادة جديد» in Settings: the old code stops working.
+/// «إنشاء رمز استعادة جديد» in Settings, in one step: the old code stops working at once.
 pub fn regenerate_recovery_code(conn: &Connection, caller: &str) -> AppResult<String> {
     assert_permission(conn, caller, "users.assign_system_admin")?;
     let code = store_new_recovery_code(conn)?;
     log_activity(conn, caller, "NEW_RECOVERY_CODE", Some("settings"), None, None, None);
     Ok(code)
+}
+
+/// A new recovery code shown in Settings but not yet in force. It lives only in memory, so the
+/// old code keeps working until the administrator presses «تم»; closing the dialog, «إلغاء» or
+/// closing the program leaves the old code as it was.
+struct PendingRecovery { hash: String, uid: String, caller: String }
+static PENDING_RECOVERY: std::sync::Mutex<Option<PendingRecovery>> = std::sync::Mutex::new(None);
+
+fn pending_recovery() -> std::sync::MutexGuard<'static, Option<PendingRecovery>> {
+    PENDING_RECOVERY.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Step 1: make a new code and show it; nothing is saved yet.
+pub fn prepare_recovery_code(conn: &Connection, caller: &str) -> AppResult<String> {
+    assert_permission(conn, caller, "users.assign_system_admin")?;
+    let uid = account_uid_of(conn, &base_admin(conn))?;
+    let code = new_code();
+    let hash = hash_password(&normalize_code(&code))?;
+    *pending_recovery() = Some(PendingRecovery { hash, uid, caller: caller.to_string() });
+    Ok(code)
+}
+
+/// Step 2 («تم» after «حفظت الرمز في مكان آمن»): the shown code replaces the old one.
+pub fn confirm_recovery_code(conn: &Connection, caller: &str) -> AppResult<()> {
+    assert_permission(conn, caller, "users.assign_system_admin")?;
+    let mut slot = pending_recovery();
+    let Some(pending) = slot.as_ref().filter(|p| p.caller.eq_ignore_ascii_case(caller)) else {
+        return Err(AppError::Validation("لا يوجد رمز جديد بانتظار التأكيد. أنشئ رمزًا جديدًا مرة أخرى.".into()));
+    };
+    let tx = conn.unchecked_transaction()?;
+    set_setting(&tx, RECOVERY_HASH_KEY, &pending.hash)?;
+    set_setting(&tx, RECOVERY_DATE_KEY, &chrono::Local::now().format("%Y-%m-%d %H:%M").to_string())?;
+    set_setting(&tx, RECOVERY_ACCOUNT_KEY, &pending.uid)?;
+    tx.commit()?;
+    *slot = None;
+    drop(slot);
+    log_activity(conn, caller, "NEW_RECOVERY_CODE", Some("settings"), None, None, None);
+    Ok(())
+}
+
+/// «إلغاء» or closing the dialog: the shown code is thrown away; the old one stays in force.
+pub fn cancel_recovery_code() {
+    *pending_recovery() = None;
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -667,5 +710,28 @@ mod tests {
         assert_eq!(code.len(), 19);
         assert!(!code.contains('O') && !code.contains('0') && !code.contains('I') && !code.contains('1'));
         assert_eq!(normalize_code(" abcd-efgh "), "ABCDEFGH");
+    }
+
+    #[test]
+    fn a_new_recovery_code_waits_for_done_and_cancel_keeps_the_old_one() {
+        let conn = recovery_db();
+        let admin = "sysadmin".to_string();
+        let old = regenerate_recovery_code(&conn, &admin).unwrap();
+        let old_hash = get_setting(&conn, RECOVERY_HASH_KEY).unwrap();
+
+        // Shown but cancelled: the old code is still the one in force.
+        let shown = prepare_recovery_code(&conn, &admin).unwrap();
+        assert_ne!(shown, old);
+        assert_eq!(get_setting(&conn, RECOVERY_HASH_KEY).unwrap(), old_hash);
+        cancel_recovery_code();
+        assert!(confirm_recovery_code(&conn, &admin).is_err());
+        assert_eq!(get_setting(&conn, RECOVERY_HASH_KEY).unwrap(), old_hash);
+
+        // Shown and confirmed with «تم»: the new code replaces the old one.
+        let shown = prepare_recovery_code(&conn, &admin).unwrap();
+        confirm_recovery_code(&conn, &admin).unwrap();
+        let stored = get_setting(&conn, RECOVERY_HASH_KEY).unwrap().unwrap();
+        assert!(verify_password(&normalize_code(&shown), &stored).unwrap());
+        assert!(!verify_password(&normalize_code(&old), &stored).unwrap());
     }
 }
