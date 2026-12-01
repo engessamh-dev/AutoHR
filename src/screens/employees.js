@@ -3176,7 +3176,7 @@ function renderLinkedDocs(box, docs) {
         <span class="emp-linked-icon is-${d.kind}">${icon(d.kind)}</span>
         <span class="emp-linked-main">
           <span class="emp-linked-subject">${escHtml(d.issuer || d.title || "بدون موضوع")}${d.hr_effect_type ? `<span class="emp-linked-tag">${escHtml(d.hr_effect_type)}</span>` : ""}</span>
-          <span class="emp-linked-meta">${[d.kind === "outgoing" ? "صادر" : "وارد", d.doc_type || (d.is_internal_memo ? "مذكرة داخلية" : ""), d.title ? escHtml(d.title) : "", d.doc_count ? `العدد <span dir="ltr">${escHtml(d.doc_count)}</span>` : ""].filter(Boolean).join(" · ")}</span>
+          <span class="emp-linked-meta">${[d.kind === "outgoing" ? "صادر" : "وارد", escHtml(d.doc_type || (d.is_internal_memo ? "مذكرة داخلية" : "")), d.title ? escHtml(d.title) : "", d.doc_count ? `العدد <span dir="ltr">${escHtml(d.doc_count)}</span>` : ""].filter(Boolean).join(" · ")}</span>
         </span>
         <span class="emp-linked-side">
           <span class="emp-linked-date" dir="ltr">${escHtml(d.issue_date ?? "")}</span>

@@ -1364,3 +1364,49 @@ html[data-ui-scale] #app-shell { height: calc(100vh / var(--ui-scale)); }
 .doc-link-group-count,.doc-emp-number{background:transparent}
 .doc-thumb-name{direction:rtl;unicode-bidi:plaintext;text-align:right}
 .doc-thumb-preview{width:100%}
+
+/* Kinds from Settings: each carries its colour in --kind */
+.doc-kind-dot{background:var(--kind,#64748b)}
+.doc-kind-seg{flex-wrap:wrap;max-width:100%}
+.doc-memo-tag.is-kind{border-color:color-mix(in srgb,var(--kind) 50%,transparent);color:color-mix(in srgb,var(--kind) 65%,white)}
+:root[data-theme="light"] .doc-memo-tag.is-kind{color:color-mix(in srgb,var(--kind) 75%,black)}
+.doc-kind-picker{position:relative;width:280px;max-width:100%}
+.doc-kind-picker-btn{display:flex!important;align-items:center;gap:8px;text-align:right;cursor:pointer}
+.doc-kind-picker-btn #d-kind-text{flex:1;font-weight:600}
+.doc-kind-picker-btn svg{color:var(--ui-text-faint)}
+.doc-kind-menu{padding:6px;max-height:none}
+.doc-kind-search{margin-bottom:6px;height:34px;font-size:13px}
+.doc-kind-menu .doc-link-option{border-radius:6px;border-bottom:0}
+.doc-kind-menu .doc-link-option-check{order:3}
+
+/* الإعدادات › أنواع الوثائق */
+.kind-mode{display:flex;align-items:center;gap:12px;padding:10px 14px;border-radius:10px;background:var(--ui-info-bg);border:1px solid var(--ui-info-line)}
+.kind-mode.is-list{background:var(--ui-warn-bg);border-color:var(--ui-warn-line)}
+.kind-mode-icon{font-size:18px;color:var(--ui-accent)}
+.kind-mode.is-list .kind-mode-icon{color:var(--ui-warn)}
+.kind-mode-title{font-size:13px;font-weight:600;color:var(--ui-text-strong)}
+.kind-mode-help{font-size:11px;color:var(--ui-text-muted);margin-top:2px}
+.kind-list{list-style:none;margin:0;padding:0;border:1px solid var(--ui-line);border-radius:10px}
+.kind-row{display:flex;align-items:center;gap:12px;padding:8px 12px;border-bottom:1px solid var(--ui-line)}
+.kind-row:last-child{border-bottom:0}
+.kind-row.is-hidden .kind-name{opacity:.55}
+.kind-order{display:flex;flex-direction:column;gap:1px}
+.kind-move{border:0;background:transparent;color:var(--ui-text-faint);font-size:9px;line-height:1;padding:2px 4px;cursor:pointer;border-radius:4px}
+.kind-move:hover:not(:disabled){color:var(--ui-accent);background:var(--ui-accent-soft)}
+.kind-move:disabled{opacity:.3;cursor:default}
+.kind-color-wrap{position:relative}
+.kind-color{width:26px;height:26px;border-radius:999px;border:3px solid color-mix(in srgb,var(--kind) 35%,transparent);background:var(--kind);cursor:pointer}
+.kind-swatches{position:absolute;z-index:20;top:calc(100% + 6px);right:-6px;display:grid;grid-template-columns:repeat(4,24px);gap:8px;padding:10px;border-radius:10px;background:var(--ui-surface);border:1px solid var(--ui-line-strong);box-shadow:0 12px 28px rgba(0,0,0,.25)}
+.kind-swatch{width:24px;height:24px;border-radius:999px;border:0;background:var(--kind);cursor:pointer}
+.kind-swatch.is-active{box-shadow:0 0 0 2px var(--ui-surface),0 0 0 4px var(--kind)}
+.kind-name{flex:1;max-width:320px;height:36px}
+.kind-count{width:90px;font-size:12px;color:var(--ui-text-faint)}
+.kind-visible{display:inline-flex;align-items:center;gap:8px;min-width:78px;border:0;background:transparent;color:var(--ui-text-muted);font-size:12px;cursor:pointer}
+.kind-switch{position:relative;width:32px;height:18px;border-radius:999px;background:var(--ui-hover-2);transition:background .15s}
+.kind-switch::after{content:"";position:absolute;top:2px;right:2px;width:14px;height:14px;border-radius:999px;background:#fff;transition:right .15s}
+.kind-visible.is-on{color:var(--ui-text)}
+.kind-visible.is-on .kind-switch{background:var(--ui-accent)}
+.kind-visible.is-on .kind-switch::after{right:16px}
+.kind-delete{margin-inline-start:auto;width:28px;height:28px;border-radius:7px;border:0;background:transparent;color:var(--ui-text-faint);cursor:pointer}
+.kind-delete:hover:not(:disabled){color:var(--ui-danger);background:var(--ui-danger-bg,rgba(239,68,68,.12))}
+.kind-delete:disabled{opacity:.3;cursor:not-allowed}

@@ -11,6 +11,7 @@ import { COMPANY_LOGO } from "../branding.js";
 import { renderSupport } from "./support.js";
 import { renderAbout } from "./about.js";
 import { renderUsers } from "./users.js";
+import { renderDocKindsSettings } from "./doc-kinds-settings.js";
 import { renderAlertSettings } from "./alert-settings.js";
 import { renderEmailAlertSettings } from "./email-alert-settings.js";
 
@@ -469,6 +470,7 @@ export async function renderSettings(container, user, ctx) {
 
   const tabs = [
     canSettings && { id: "company", label: "الجهة والشعار" },
+    canSettings && { id: "archive", label: "أرشيف الوثائق" },
     canUsers && { id: "users", label: "المستخدمين والصلاحيات" },
     (canSettings || canBackups) && { id: "storage", label: "الحفظ والنسخ الاحتياطي" },
     canSettings && { id: "alerts", label: "تنبيهات المستمسكات" },
@@ -525,6 +527,7 @@ export async function renderSettings(container, user, ctx) {
         </div>
       </section>` : ""}
 
+      ${canSettings ? `<section class="card settings-panel settings-block" data-settings-panel="archive"></section>` : ""}
 
       ${canSettings || canBackups ? `<section class="settings-panel settings-stack" data-settings-panel="storage">
       ${canSettings ? `<div class="card settings-block" data-sub="locations" data-sub-label="مواقع الحفظ">
@@ -666,6 +669,7 @@ export async function renderSettings(container, user, ctx) {
 
   // «الدعم وحول النظام» draws the about card and the check/contact screen into one tab on first open.
   let supportRendered = false;
+  let archiveRendered = false;
   let usersRendered = false;
   let alertsRendered = false;
   const showTab = id => {
@@ -691,6 +695,11 @@ export async function renderSettings(container, user, ctx) {
       renderUsers(panel, user).then(() => mountSubnav(panel, "users")).catch(err => {
         panel.innerHTML = `<div class="card text-sm text-gray-400" dir="auto">${escHtml(errorText(err))}</div>`;
       });
+    }
+    if (id === "archive" && !archiveRendered) {
+      archiveRendered = true;
+      const panel = container.querySelector('[data-settings-panel="archive"]');
+      renderDocKindsSettings(panel).catch(err => { panel.innerHTML = `<p class="text-sm text-gray-400">${escHtml(errorText(err))}</p>`; });
     }
     if (id === "support" && !supportRendered) {
       supportRendered = true;

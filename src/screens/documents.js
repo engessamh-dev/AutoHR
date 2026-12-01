@@ -9,6 +9,7 @@ import { showToast, escHtml, confirmAction, confirmSaveChanges, arCount, AR_NOUN
 const FILE_GEN = { ...AR_NOUNS.file, two: "ملفين" };
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { can }       from "../permissions.js";
+import { loadDocKinds, docKindName, kindHex, KIND_BUTTONS_MAX } from "../doc-kinds.js";
 import { loadPdfjs } from "../pdf-pages.js";
 const DOCUMENT_EXTENSIONS = ["jpg", "jpeg", "png", "webp", "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx"];
 
@@ -18,13 +19,13 @@ function todayIso() {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
 }
 
-// «نوع الوثيقة». Older documents only had the «مذكرة داخلية» tick, so they read as one of the two.
-// (Design: the list will come from Settings; these are the starting kinds.)
-const DOC_KINDS = ["كتاب رسمي", "مذكرة داخلية", "تعميم", "أمر إداري"];
-const docKind = doc => doc?.doc_type && DOC_KINDS.includes(doc.doc_type) ? doc.doc_type : (doc?.is_internal_memo ? "مذكرة داخلية" : "كتاب رسمي");
-const kindClass = kind => `is-kind-${Math.max(DOC_KINDS.indexOf(kind), 0)}`;
+// «نوع الوثيقة»: the list comes from الإعدادات › أرشيف الوثائق (see doc-kinds.js).
+let docKinds = [];
+const docKind = doc => docKindName(doc, docKinds);
+const kindVar = name => `--kind:${kindHex(docKinds.find(kind => kind.name === name))}`;
 
 export async function renderDocuments(container, user, ctx) {
+  docKinds = await loadDocKinds();
   let [generalDocs, outgoingDocs, employees, documentTypes, companyConfig] = await Promise.all([
     api.listGeneralDocs(),
     api.listOutgoingDocs(),
@@ -63,7 +64,7 @@ export async function renderDocuments(container, user, ctx) {
   let generalFileFilter = "all";
   let generalDateFrom = "";
   let generalDateTo = "";
-  let generalMemoFilter = "all"; // نوع الوثيقة: "all" or one of DOC_KINDS
+  let generalMemoFilter = "all"; // نوع الوثيقة: "all" or a kind's name
   let generalFiltersOpen = false;
   // Newest issue date first; a click on a column header sorts by that column.
   let sortKey = "issue_date";
@@ -453,7 +454,9 @@ export async function renderDocuments(container, user, ctx) {
       generalDateTo,
     ].filter(Boolean).length;
     const hasActiveFilters = Boolean(generalSearch.trim()) || advancedFilterCount > 0 || generalMemoFilter !== "all";
-    const kindCounts = Object.fromEntries(DOC_KINDS.map(kind => [kind, archiveDocs.filter(doc => docKind(doc) === kind).length]));
+    const kindCounts = Object.fromEntries(docKinds.map(kind => [kind.name, archiveDocs.filter(doc => docKind(doc) === kind.name).length]));
+    // A hidden kind still has a tab while documents carry it.
+    const kindTabs = docKinds.filter(kind => !kind.hidden || kindCounts[kind.name] > 0).map(kind => kind.name);
     const label = (text, forId) => `<label for="${forId}" class="doc-filter-label">${text}</label>`;
     const sortHeader = key => {
       const active = sortKey === key;
@@ -464,7 +467,7 @@ export async function renderDocuments(container, user, ctx) {
     };
     const cell = (doc, key) => {
       if (key === "issue_date") return `<td class="table-cell doc-cell-date">${formatDate(doc.issue_date)}</td>`;
-      if (key === "issuer") return `<td class="table-cell">${escHtml(doc.issuer || "—")}${docKind(doc) !== "كتاب رسمي" ? ` <span class="doc-memo-tag ${kindClass(docKind(doc))}">${escHtml(docKind(doc))}</span>` : ""}</td>`;
+      if (key === "issuer") return `<td class="table-cell">${escHtml(doc.issuer || "—")}${docKind(doc) !== docKinds[0]?.name ? ` <span class="doc-memo-tag is-kind" style="${kindVar(docKind(doc))}">${escHtml(docKind(doc))}</span>` : ""}</td>`;
       if (key === "title") return `<td class="table-cell font-medium text-gray-100">${escHtml(doc.title || "—")}</td>`;
       return `<td class="table-cell">${escHtml(doc[key] || "—")}</td>`;
     };
@@ -484,9 +487,9 @@ export async function renderDocuments(container, user, ctx) {
             ${canManage ? `<button id="btn-add-doc" class="btn-primary px-4 py-2">+ إضافة وثيقة</button>` : ""}
           </div>
           <div class="doc-kind-tabs" role="tablist" aria-label="نوع الوثيقة">
-            ${[["all", "الكل", archiveDocs.length], ...DOC_KINDS.map(kind => [kind, kind, kindCounts[kind]])].map(([value, text, n]) => `
+            ${[["all", "الكل", archiveDocs.length], ...kindTabs.map(kind => [kind, kind, kindCounts[kind]])].map(([value, text, n]) => `
               <button type="button" class="doc-kind-tab${generalMemoFilter === value ? " is-active" : ""}" data-kind="${escHtml(value)}" role="tab" aria-selected="${generalMemoFilter === value}">
-                ${value !== "all" ? `<span class="doc-kind-dot ${kindClass(value)}" aria-hidden="true"></span>` : ""}${escHtml(text)}<span class="doc-kind-count">${n}</span></button>`).join("")}
+                ${value !== "all" ? `<span class="doc-kind-dot" style="${kindVar(value)}" aria-hidden="true"></span>` : ""}${escHtml(text)}<span class="doc-kind-count">${n}</span></button>`).join("")}
           </div>
           ${generalFiltersOpen ? `
           <div class="doc-filter-grid">
@@ -1147,6 +1150,9 @@ export async function renderDocuments(container, user, ctx) {
               </div>
               ${fieldError("d-issuer")}
             </div>`;
+    // Kinds offered: the visible ones, plus this document's own kind if it was hidden since.
+    const currentKind = docKind(doc);
+    const formKinds = docKinds.filter(kind => !kind.hidden || kind.name === currentKind).map(kind => kind.name);
     const sectionHead = (n, text, hint = "") => `<div class="doc-sec-head"><span class="doc-sec-num">${n}</span><span class="doc-sec-title">${text}</span>${hint ? `<span class="doc-sec-hint">${hint}</span>` : ""}</div>`;
     const canUpload = can(user, "documents.upload");
     const existingCount = isEdit ? generalDocAttachments(doc).length : 0;
@@ -1160,9 +1166,19 @@ export async function renderDocuments(container, user, ctx) {
             <div class="doc-sec-row">
               <div class="doc-kind-field">
                 <span class="doc-field-label" id="d-kind-label">نوع الوثيقة</span>
-                <div class="doc-kind-seg" role="radiogroup" aria-labelledby="d-kind-label">
-                  ${DOC_KINDS.map(kind => `<button type="button" class="doc-kind-option${docKind(doc) === kind ? " is-active" : ""}" role="radio" aria-checked="${docKind(doc) === kind}" data-kind="${escHtml(kind)}"><span class="doc-kind-dot ${kindClass(kind)}" aria-hidden="true"></span>${escHtml(kind)}</button>`).join("")}
-                </div>
+                <input type="hidden" id="d-kind" value="${escHtml(currentKind)}" />
+                ${formKinds.length <= KIND_BUTTONS_MAX ? `<div class="doc-kind-seg" role="radiogroup" aria-labelledby="d-kind-label">
+                  ${formKinds.map(kind => `<button type="button" class="doc-kind-option${currentKind === kind ? " is-active" : ""}" role="radio" aria-checked="${currentKind === kind}" data-kind="${escHtml(kind)}"><span class="doc-kind-dot" style="${kindVar(kind)}" aria-hidden="true"></span>${escHtml(kind)}</button>`).join("")}
+                </div>` : `<div class="doc-kind-picker">
+                  <button type="button" id="d-kind-button" class="input-field doc-kind-picker-btn" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="d-kind-label">
+                    <span class="doc-kind-dot" style="${kindVar(currentKind)}" aria-hidden="true"></span><span id="d-kind-text">${escHtml(currentKind)}</span>
+                    <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m6 9 6 6 6-6"/></svg>
+                  </button>
+                  <div id="d-kind-menu" class="doc-subject-menu doc-kind-menu hidden">
+                    <input id="d-kind-search" class="input-field doc-kind-search" placeholder="ابحث عن نوع..." autocomplete="off" />
+                    <div id="d-kind-list" role="listbox"></div>
+                  </div>
+                </div>`}
               </div>
               <div class="doc-num-date">
                 <div>
@@ -1350,13 +1366,13 @@ export async function renderDocuments(container, user, ctx) {
 
     const collectDocData = () => ({
       title: el.querySelector("#d-title")?.value.trim() || "",
-      doc_type: el.querySelector(".doc-kind-option.is-active")?.dataset.kind ?? "كتاب رسمي",
+      doc_type: el.querySelector("#d-kind").value,
       doc_number: el.querySelector("#d-number")?.value.trim() || null,
       issue_date: el.querySelector("#d-date")?.value || null,
       issuer: el.querySelector("#d-issuer")?.value.trim() || null,
       doc_count: el.querySelector("#d-count")?.value.trim() || null,
       margin: el.querySelector("#d-margin")?.value.trim() || null,
-      is_internal_memo: el.querySelector(".doc-kind-option.is-active")?.dataset.kind === "مذكرة داخلية",
+      is_internal_memo: el.querySelector("#d-kind").value === "مذكرة داخلية",
       notes: el.querySelector("#d-notes")?.value.trim() || null,
       employee_ids: [...selectedEmployeeIds].sort((a, b) => a - b),
     });
@@ -1466,14 +1482,54 @@ export async function renderDocuments(container, user, ctx) {
     });
     updateRequiredState();
 
+    const kindInput = el.querySelector("#d-kind");
     el.querySelectorAll(".doc-kind-option").forEach(button => button.addEventListener("click", () => {
       el.querySelectorAll(".doc-kind-option").forEach(other => {
         const on = other === button;
         other.classList.toggle("is-active", on);
         other.setAttribute("aria-checked", String(on));
       });
+      kindInput.value = button.dataset.kind;
       formDirty = true;
     }));
+    // More than KIND_BUTTONS_MAX kinds: one button that opens a list with a search box.
+    const kindButton = el.querySelector("#d-kind-button");
+    if (kindButton) {
+      const kindMenu = el.querySelector("#d-kind-menu");
+      const kindSearch = el.querySelector("#d-kind-search");
+      const renderKindList = () => {
+        const needle = kindSearch.value.trim();
+        const matches = formKinds.filter(kind => kind.includes(needle));
+        el.querySelector("#d-kind-list").innerHTML = matches.map(kind => `
+          <button type="button" class="doc-link-option${kind === kindInput.value ? " is-picked" : ""}" role="option" aria-selected="${kind === kindInput.value}" data-kind="${escHtml(kind)}">
+            <span class="doc-kind-dot" style="${kindVar(kind)}" aria-hidden="true"></span>
+            <span class="doc-link-option-name">${escHtml(kind)}</span>
+            <span class="doc-link-option-check" aria-hidden="true">${kind === kindInput.value ? "✓" : ""}</span>
+          </button>`).join("") || `<p class="doc-link-more">لا يوجد نوع بهذا الاسم</p>`;
+        el.querySelectorAll("#d-kind-list .doc-link-option").forEach(option => option.addEventListener("click", () => {
+          kindInput.value = option.dataset.kind;
+          el.querySelector("#d-kind-text").textContent = option.dataset.kind;
+          kindButton.querySelector(".doc-kind-dot").setAttribute("style", kindVar(option.dataset.kind));
+          closeKindMenu();
+          formDirty = true;
+        }));
+      };
+      const closeKindMenu = () => { kindMenu.classList.add("hidden"); kindButton.setAttribute("aria-expanded", "false"); };
+      kindButton.addEventListener("click", () => {
+        const open = kindMenu.classList.contains("hidden");
+        if (!open) { closeKindMenu(); return; }
+        kindMenu.classList.remove("hidden");
+        kindButton.setAttribute("aria-expanded", "true");
+        kindSearch.value = "";
+        renderKindList();
+        kindSearch.focus();
+      });
+      kindSearch.addEventListener("input", renderKindList);
+      kindSearch.addEventListener("keydown", event => { if (event.key === "Escape") { closeKindMenu(); kindButton.focus(); } });
+      document.addEventListener("mousedown", event => {
+        if (!kindMenu.contains(event.target) && !kindButton.contains(event.target)) closeKindMenu();
+      }, { signal });
+    }
 
     // Employees: the selected ones show as chips. Typing shows a short list of matches under the
     // search box (no long list of everyone), and the group buttons add many employees at once.
