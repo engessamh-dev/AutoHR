@@ -1676,3 +1676,7 @@ html[data-ui-scale] #app-shell { height: calc(100vh / var(--ui-scale)); }
 .recovery-dialog-head .dialog-title{margin:0}
 .recovery-pending-note{margin:0;padding:10px 12px;border-radius:10px;font-size:13px;line-height:1.8;color:var(--ui-text);background:var(--ui-info-bg);border:1px solid var(--ui-info-line)}
 .recovery-dialog-actions{display:flex;gap:10px;flex-wrap:wrap}
+/* PDF preview for a user without print and download: pages as pictures, no built-in PDF toolbar. */
+.pdf-preview-only{width:100%;height:100%;overflow:auto;background:#d1d5db;padding:16px;display:flex;flex-direction:column;align-items:center;gap:12px}
+.pdf-preview-only img{display:block;max-width:100%;height:auto;background:#fff;box-shadow:0 1px 4px rgb(0 0 0 / .25);user-select:none;-webkit-user-drag:none}
+.pdf-preview-only-wait{margin:auto;color:#374151;font-weight:600}

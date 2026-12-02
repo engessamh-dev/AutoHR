@@ -11,6 +11,7 @@ import { open, save } from "@tauri-apps/plugin-dialog";
 import { can }       from "../permissions.js";
 import { loadDocKinds, saveDocKinds, docKindName, kindHex, KIND_BUTTONS_MAX, KIND_COLORS } from "../doc-kinds.js";
 import { loadPdfjs, pdfPagesAsImages } from "../pdf-pages.js";
+import { previewOnly, renderPdfPreviewOnly } from "../view-only-guard.js";
 const DOCUMENT_EXTENSIONS = ["jpg", "jpeg", "png", "webp", "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx"];
 
 /** Today's date as yyyy-mm-dd in local time (the default issue date of a new document). */
@@ -240,6 +241,10 @@ export async function renderDocuments(container, user, ctx) {
       tools.innerHTML = isImage ? zoomToolbarHtml() : "";
       const previewBody = overlay.querySelector("#document-preview-body");
       previewBody.style.padding = isImage ? "0" : "18px";
+      if (asset.extension === "pdf" && previewOnly(user)) {
+        renderPdfPreviewOnly(previewBody, asset.assetUrl, asset.title);
+        return;
+      }
       previewBody.innerHTML = asset.extension === "pdf"
         ? `<iframe src="${escHtml(asset.assetUrl)}" title="معاينة الوثيقة" style="display:block;width:100%;height:100%;border:0;background:#fff"></iframe>`
         : isImage ? `<div class="document-preview-stage" style="width:100%;height:100%;background:#d1d5db">
@@ -318,6 +323,10 @@ export async function renderDocuments(container, user, ctx) {
   }
 
   function documentPreviewContent(asset, printMode = false) {
+    if (asset.extension === "pdf" && !printMode && previewOnly(user)) {
+      // Filled by renderPdfPreviewOnly once the overlay is shown: no built-in PDF toolbar.
+      return `<div data-pdf-preview-only="${escHtml(asset.assetUrl)}" data-title="${escHtml(asset.title)}" style="height:720px"></div>`;
+    }
     if (asset.extension === "pdf") {
       return `<object data="${escHtml(asset.assetUrl)}" type="application/pdf"
         style="display:block;width:100%;height:${printMode ? "270mm" : "720px"};border:0;background:#fff">
@@ -358,6 +367,8 @@ export async function renderDocuments(container, user, ctx) {
       assets.forEach(asset => URL.revokeObjectURL(asset.assetUrl));
       overlay.remove();
     };
+    overlay.querySelectorAll("[data-pdf-preview-only]").forEach(host =>
+      renderPdfPreviewOnly(host, host.dataset.pdfPreviewOnly, host.dataset.title));
     const onKeyDown = event => { if (event.key === "Escape") close(); };
     overlay.querySelector("#all-documents-close").addEventListener("click", close);
     overlay.querySelector("#all-documents-print")?.addEventListener("click", async () => {

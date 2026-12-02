@@ -14,6 +14,7 @@ import { employeeNameFields, recordNameFields, bindNameFields, readNameFields, r
 import { readDocumentFields } from "./id-reader.js";
 import { openAddEmployee } from "./add-wizard.js";
 import { pdfPagesAsImages, waitForImages } from "../pdf-pages.js";
+import { previewOnly, renderPdfPreviewOnly } from "../view-only-guard.js";
 import { alertWindowDays, loadAlertRules, documentStatus, buildDocumentAlerts } from "./document-alerts.js";
 
 let _employees = [];
@@ -836,7 +837,8 @@ function openAttachmentViewer(items, startIndex = 0) {
     overlay.querySelector(".emp-viewer-next")?.toggleAttribute("disabled", index === items.length - 1);
     if (item.kind === "pdf") {
       tools.innerHTML = "";
-      body.innerHTML = `<iframe src="${escHtml(item.url)}" title="${escHtml(item.title)}"></iframe>`;
+      if (previewOnly(_currentUser)) renderPdfPreviewOnly(body, item.url, item.title);
+      else body.innerHTML = `<iframe src="${escHtml(item.url)}" title="${escHtml(item.title)}"></iframe>`;
       return;
     }
     tools.innerHTML = zoomToolbarHtml();
