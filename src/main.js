@@ -1,6 +1,7 @@
 /**
  * main.js — Auth, navigation, RBAC, i18n
  */
+import { installViewOnlyGuard } from "./view-only-guard.js";
 import { api }           from "./api.js";
 import { applyBranding, showToast, confirmAction, chooseAction, escHtml, errorText, busyTaskLabel } from "./utils.js";
 import { renderDashboard }  from "./screens/dashboard.js";
@@ -916,6 +917,8 @@ document.addEventListener("DOMContentLoaded", async () => {
   document.getElementById("btn-sidebar-edge").addEventListener("click", toggleSidebar);
   // Light → dark → follow Windows on each click, available to every user from the header.
   mountThemeMenu(document.getElementById("btn-theme"));
+  // Ctrl+P, Ctrl+S, the right-click menu and dragging pictures out, for a user without printing or downloading.
+  installViewOnlyGuard(() => currentUser);
   document.addEventListener("keydown", event => {
     if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
     if (event.code !== "KeyB" && event.key?.toLowerCase() !== "b") return;
