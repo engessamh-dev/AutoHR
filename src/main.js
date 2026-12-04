@@ -1,7 +1,7 @@
 /**
  * main.js — Auth, navigation, RBAC, i18n
  */
-import { installViewOnlyGuard } from "./view-only-guard.js";
+import { installViewOnlyGuard, installBrowserMenuGuard } from "./view-only-guard.js";
 import { api }           from "./api.js";
 import { applyBranding, showToast, confirmAction, chooseAction, escHtml, errorText, busyTaskLabel } from "./utils.js";
 import { renderDashboard }  from "./screens/dashboard.js";
@@ -502,7 +502,7 @@ function bindUiScalePicker() {
   });
 }
 
-async function enterApp(user) {
+async function enterApp(user, { restored = false } = {}) {
   currentUser = user;
   startInSessionBackups();
   applyUiScale(savedUiScale());
@@ -518,6 +518,12 @@ async function enterApp(user) {
     applyBranding(await api.getCompanyConfig());
   } catch (_) { /* non-fatal */ }
   await navigateTo("dashboard");
+  // A reloaded window (F5, «تحديث») returns to the program without the sign-in offers again.
+  if (restored) {
+    checkDocumentAlerts();
+    startDocumentAlertChecks();
+    return;
+  }
   // «ما الجديد»: once, on the first sign-in after an update.
   await showWhatsNewIfUpdated();
   checkDocumentAlerts();
@@ -919,6 +925,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   mountThemeMenu(document.getElementById("btn-theme"));
   // Ctrl+P, Ctrl+S, the right-click menu and dragging pictures out, for a user without printing or downloading.
   installViewOnlyGuard(() => currentUser);
+  installBrowserMenuGuard();
   document.addEventListener("keydown", event => {
     if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
     if (event.code !== "KeyB" && event.key?.toLowerCase() !== "b") return;
@@ -941,5 +948,25 @@ document.addEventListener("DOMContentLoaded", async () => {
     rememberLoginUsername(firstRunUser.username);
     await enterApp(firstRunUser);
     showToast("اكتمل الإعداد. مرحبًا بك في CNSArch");
+    return;
   }
+
+  // The window was reloaded (F5, Ctrl+R) while the program kept running: the sign-in lives in
+  // Rust, so return to the program instead of the login screen.
+  await restoreSession();
 });
+
+async function restoreSession() {
+  let user = null;
+  try { user = await api.currentSession(); } catch (_) { /* no session: the login screen stays */ }
+  if (!user) return;
+  currentUser = user;
+  document.getElementById("login-screen").classList.add("hidden");
+  if (user.must_change_password) {
+    document.getElementById("password-change-screen").classList.remove("hidden");
+    await window.autohrShowPasswordChange?.();
+    document.getElementById("current-password")?.focus();
+    return;
+  }
+  await enterApp(user, { restored: true });
+}

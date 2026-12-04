@@ -540,6 +540,20 @@ fn cmd_scan_document(state: State<DbState>, sess: State<SessionState>, device_id
     *sess.0.lock().unwrap() = None;
     Ok(())
 }
+/// The account of the current session, or nothing: lets a reloaded window stay signed in.
+#[tauri::command] fn cmd_current_session(state: State<DbState>, sess: State<SessionState>) -> Result<Option<User>, AppError> {
+    let Some(session) = sess.0.lock().unwrap().clone() else { return Ok(None) };
+    let conn = state.conn()?;
+    match services::session_account(&conn, &session.username) {
+        Ok(user) => Ok(Some(user)),
+        Err(_) => {
+            // Removed, stopped or changed outside the program since signing in: end the session.
+            scanner::clear_owner(&session.username);
+            *sess.0.lock().unwrap() = None;
+            Ok(None)
+        }
+    }
+}
 #[tauri::command] fn cmd_get_company_config(state: State<DbState>, sess: State<SessionState>) -> Result<CompanyConfig, AppError> {
     let conn = state.conn()?;
     authorize(&conn, &sess, "dashboard.view")?;
@@ -1798,7 +1812,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            cmd_login, cmd_change_password, cmd_logout,
+            cmd_login, cmd_change_password, cmd_logout, cmd_current_session,
             cmd_get_first_run_state, cmd_complete_first_run, cmd_get_password_policy, cmd_set_password_policy, cmd_get_role_permissions, cmd_set_role_permissions,
             cmd_get_recovery_options, cmd_new_unlock_challenge, cmd_unlock_admin, cmd_get_recovery_status, cmd_prepare_recovery_code, cmd_confirm_recovery_code, cmd_cancel_recovery_code, cmd_recover_admin_password,
             cmd_get_company_config, cmd_get_public_company_config, cmd_update_company_config,

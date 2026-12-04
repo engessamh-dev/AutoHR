@@ -11,6 +11,8 @@ export const api = {
   login:  (username, password) => invoke("cmd_login",  { username, password }),
   changePassword: (currentPassword, newPassword) => invoke("cmd_change_password", { currentPassword, newPassword }),
   logout: ()                   => invoke("cmd_logout"),
+  // The signed-in account after the window was reloaded (F5, «تحديث»), or null.
+  currentSession: ()           => invoke("cmd_current_session"),
 
   // Accounts: first-run administrator, password policy, recovery code
   getFirstRunState: ()            => invoke("cmd_get_first_run_state"),

@@ -79,6 +79,8 @@
             throw UNAUTH;
           }
           M.failures[key] = 0;
+          // Rust keeps the session while the program runs, across reloads of the window.
+          sessionStorage.setItem("__mockSession", name);
           return account(name);
         }
         case "cmd_change_password": {
@@ -89,6 +91,8 @@
           M.users[name] = { password: args.newPassword, mustChange: false };
           return account(name);
         }
+        case "cmd_current_session": { const name = sessionStorage.getItem("__mockSession"); return name && M.users[name] ? account(name) : null; }
+        case "cmd_logout": sessionStorage.removeItem("__mockSession"); return null;
         case "cmd_get_recovery_options": return { recovery_code: Boolean(M.recoveryCode), developer_unlock: M.unlock };
         case "cmd_get_recovery_status": return { exists: Boolean(M.recoveryCode), created_at: "2026-11-26 09:30", admin: M.base };
         case "cmd_prepare_recovery_code": M.pendingCode = "N8VB-3KQZ-7MHT-2CXE"; return M.pendingCode;

@@ -1062,6 +1062,27 @@ pub fn login(conn: &Connection, username: &str, password: &str) -> AppResult<Use
     })
 }
 
+/// The signed-in account again, for a window that was reloaded (F5, «تحديث») while the program kept
+/// running: the session lives in Rust, so a reload does not sign the user out. Refused, like a new
+/// sign-in, for an account that was removed, stopped, or changed outside the program since.
+pub fn session_account(conn: &Connection, username: &str) -> AppResult<User> {
+    let (id, name, role, must_change_password, created_at): (i64, String, String, bool, Option<String>) = conn.query_row(
+        "SELECT id,username,role,must_change_password,created_at FROM users WHERE username=?1",
+        params![username],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+    ).map_err(|_| AppError::Unauthorized)?;
+    if !crate::integrity::user_trusted(conn, id) || user_disabled(conn, id) {
+        return Err(AppError::Unauthorized);
+    }
+    let is_base = crate::account::is_base_admin(conn, &name);
+    let is_master = is_base || role == "system_admin";
+    Ok(User {
+        id, username: name, permissions: effective_permissions(conn, &role), role, is_master,
+        must_change_password, created_at,
+        disabled: false, trusted: true, last_login: None, is_base,
+    })
+}
+
 pub fn change_password(conn: &Connection, username: &str, current_password: &str, new_password: &str) -> AppResult<User> {
     crate::account::validate_account_password(conn, username, new_password)?;
     if current_password == new_password {
@@ -2889,6 +2910,23 @@ mod auth_tests {
         assert!(login(&conn, "resetme", "correct-password").is_ok());
         assert!(login(&conn, "resetme", "wrong-password").is_err());
         assert!(login(&conn, "resetme", "correct-password").is_ok());
+    }
+
+    #[test]
+    fn reloaded_window_gets_the_session_account_unless_stopped_or_removed() {
+        let conn = auth_db();
+        conn.execute(
+            "INSERT INTO users(username,password,role) VALUES('reloader',?1,'viewer')",
+            params![hash_password("correct-password").unwrap()],
+        ).unwrap();
+        let signed_in = login(&conn, "reloader", "correct-password").unwrap();
+        let restored = session_account(&conn, "reloader").unwrap();
+        assert_eq!(restored.username, signed_in.username);
+        assert_eq!(restored.role, signed_in.role);
+        assert_eq!(restored.permissions, signed_in.permissions);
+        conn.execute("UPDATE users SET disabled=1 WHERE username='reloader'", []).unwrap();
+        assert!(session_account(&conn, "reloader").is_err());
+        assert!(session_account(&conn, "nobody").is_err());
     }
 
     #[test]

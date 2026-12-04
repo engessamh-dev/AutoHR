@@ -222,3 +222,57 @@ test("the version and developer line is shown in full inside the card", async ({
   });
   expect(fits).toBe(true);
 });
+
+test("refreshing the window (F5, «تحديث») keeps the user signed in; after «تسجيل الخروج» it shows the login screen", async ({ page }) => {
+  await start(page, ready);
+  await login(page, "it.admin", "Nakheel2026");
+  await expect(page.locator("#app-shell")).toBeVisible();
+  await page.reload();
+  await expect(page.locator("#app-shell")).toBeVisible();
+  await expect(page.locator("#current-user")).toHaveText("it.admin");
+  await expect(page.locator("#login-screen")).toBeHidden();
+  expect(await calls(page, "cmd_login")).toEqual([]);
+
+  await page.click("#btn-logout-side");
+  await page.locator(".app-dialog button", { hasText: "تأكيد" }).click();
+  // The mocked backend has no backup to make before leaving.
+  await page.locator(".app-choice-dialog button", { hasText: "تسجيل الخروج بدون نسخة جديدة" }).click();
+  await expect(page.locator("#login-screen")).toBeVisible();
+  await page.reload();
+  await expect(page.locator("#login-screen")).toBeVisible();
+  await expect(page.locator("#app-shell")).toBeHidden();
+});
+
+test("the browser's own right-click menu (Back, Refresh, Print) is closed, but text fields keep copy and paste", async ({ page }) => {
+  await start(page, ready);
+  const opens = selector => page.evaluate(sel => {
+    const target = document.querySelector(sel);
+    return target.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+  }, selector);
+  expect(await opens("#login-screen")).toBe(false);
+  expect(await opens("#login-username")).toBe(true);
+});
+
+test("browser shortcuts that open print, save, find, history or Back are closed; Refresh and copy/paste stay", async ({ page }) => {
+  await start(page, ready);
+  const opens = (init, selector = "#login-screen") => page.evaluate(([options, sel]) =>
+    document.querySelector(sel).dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...options })), [init, selector]);
+  for (const blocked of [
+    { key: "p", code: "KeyP", ctrlKey: true },
+    { key: "P", code: "KeyP", ctrlKey: true, shiftKey: true },
+    { key: "s", code: "KeyS", ctrlKey: true },
+    { key: "f", code: "KeyF", ctrlKey: true },
+    { key: "ب", code: "KeyF", ctrlKey: true },
+    { key: "F3", code: "F3" },
+    { key: "h", code: "KeyH", ctrlKey: true },
+    { key: "j", code: "KeyJ", ctrlKey: true },
+    { key: "ArrowLeft", code: "ArrowLeft", altKey: true },
+  ]) expect(await opens(blocked), JSON.stringify(blocked)).toBe(false);
+  for (const kept of [
+    { key: "F5", code: "F5" },
+    { key: "r", code: "KeyR", ctrlKey: true },
+    { key: "c", code: "KeyC", ctrlKey: true },
+    { key: "v", code: "KeyV", ctrlKey: true },
+    { key: "ArrowLeft", code: "ArrowLeft" },
+  ]) expect(await opens(kept, "#login-username"), JSON.stringify(kept)).toBe(true);
+});
