@@ -23,6 +23,25 @@ export function installBrowserMenuGuard() {
   document.addEventListener("contextmenu", event => {
     if (!event.defaultPrevented && !editable(event.target)) event.preventDefault();
   });
+  document.addEventListener("keydown", event => {
+    if (browserShortcut(event)) event.preventDefault();
+  }, true);
+}
+
+/** The window's own (WebView2) shortcuts that open browser screens over the program: printing the
+ *  raw page (Ctrl+P, Ctrl+Shift+P), saving it (Ctrl+S), the find bar (Ctrl+F, F3, Ctrl+G), history,
+ *  downloads and page source (Ctrl+H, Ctrl+J, Ctrl+U), and Back/Forward (Alt+←/→).
+ *  The program's own «طباعة» buttons print their own pages and are not affected. Refresh (F5,
+ *  Ctrl+R) stays: it keeps the user signed in. Copy, paste and undo are not touched. */
+export function browserShortcut(event) {
+  const key = (event.key || "").toLowerCase();
+  const code = event.code || "";
+  if (key === "browserback" || key === "browserforward") return true;
+  if (key === "f3") return true;
+  if (event.altKey && !event.ctrlKey && !event.metaKey && (key === "arrowleft" || key === "arrowright")) return true;
+  if (!(event.ctrlKey || event.metaKey) || event.altKey) return false;
+  const letter = /^Key[A-Z]$/.test(code) ? code.slice(3).toLowerCase() : key;
+  return ["p", "s", "f", "g", "h", "j", "u"].includes(letter);
 }
 
 /** Installs the guard once; `getUser` returns the signed-in user, or null on the login screen. */

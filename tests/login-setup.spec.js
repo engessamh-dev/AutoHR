@@ -252,3 +252,27 @@ test("the browser's own right-click menu (Back, Refresh, Print) is closed, but t
   expect(await opens("#login-screen")).toBe(false);
   expect(await opens("#login-username")).toBe(true);
 });
+
+test("browser shortcuts that open print, save, find, history or Back are closed; Refresh and copy/paste stay", async ({ page }) => {
+  await start(page, ready);
+  const opens = (init, selector = "#login-screen") => page.evaluate(([options, sel]) =>
+    document.querySelector(sel).dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...options })), [init, selector]);
+  for (const blocked of [
+    { key: "p", code: "KeyP", ctrlKey: true },
+    { key: "P", code: "KeyP", ctrlKey: true, shiftKey: true },
+    { key: "s", code: "KeyS", ctrlKey: true },
+    { key: "f", code: "KeyF", ctrlKey: true },
+    { key: "ب", code: "KeyF", ctrlKey: true },
+    { key: "F3", code: "F3" },
+    { key: "h", code: "KeyH", ctrlKey: true },
+    { key: "j", code: "KeyJ", ctrlKey: true },
+    { key: "ArrowLeft", code: "ArrowLeft", altKey: true },
+  ]) expect(await opens(blocked), JSON.stringify(blocked)).toBe(false);
+  for (const kept of [
+    { key: "F5", code: "F5" },
+    { key: "r", code: "KeyR", ctrlKey: true },
+    { key: "c", code: "KeyC", ctrlKey: true },
+    { key: "v", code: "KeyV", ctrlKey: true },
+    { key: "ArrowLeft", code: "ArrowLeft" },
+  ]) expect(await opens(kept, "#login-username"), JSON.stringify(kept)).toBe(true);
+});
