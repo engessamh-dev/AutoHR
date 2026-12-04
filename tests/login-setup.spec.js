@@ -222,3 +222,33 @@ test("the version and developer line is shown in full inside the card", async ({
   });
   expect(fits).toBe(true);
 });
+
+test("refreshing the window (F5, «تحديث») keeps the user signed in; after «تسجيل الخروج» it shows the login screen", async ({ page }) => {
+  await start(page, ready);
+  await login(page, "it.admin", "Nakheel2026");
+  await expect(page.locator("#app-shell")).toBeVisible();
+  await page.reload();
+  await expect(page.locator("#app-shell")).toBeVisible();
+  await expect(page.locator("#current-user")).toHaveText("it.admin");
+  await expect(page.locator("#login-screen")).toBeHidden();
+  expect(await calls(page, "cmd_login")).toEqual([]);
+
+  await page.click("#btn-logout-side");
+  await page.locator(".app-dialog button", { hasText: "تأكيد" }).click();
+  // The mocked backend has no backup to make before leaving.
+  await page.locator(".app-choice-dialog button", { hasText: "تسجيل الخروج بدون نسخة جديدة" }).click();
+  await expect(page.locator("#login-screen")).toBeVisible();
+  await page.reload();
+  await expect(page.locator("#login-screen")).toBeVisible();
+  await expect(page.locator("#app-shell")).toBeHidden();
+});
+
+test("the browser's own right-click menu (Back, Refresh, Print) is closed, but text fields keep copy and paste", async ({ page }) => {
+  await start(page, ready);
+  const opens = selector => page.evaluate(sel => {
+    const target = document.querySelector(sel);
+    return target.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+  }, selector);
+  expect(await opens("#login-screen")).toBe(false);
+  expect(await opens("#login-username")).toBe(true);
+});

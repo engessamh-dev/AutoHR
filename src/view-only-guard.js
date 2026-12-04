@@ -12,8 +12,17 @@ export function previewOnly(user) {
   return !(can(user, "documents.print") && can(user, "documents.download"));
 }
 
-function editable(target) {
+export function editable(target) {
   return Boolean(target?.closest?.("input, textarea, select, [contenteditable=''], [contenteditable='true']"));
+}
+
+/** The window's own right-click menu (Back, Refresh, Save as, Print, More tools) belongs to a web
+ *  browser, not to the program: closed everywhere except text fields, which keep copy and paste.
+ *  The program's own menus open on their own and are not affected. */
+export function installBrowserMenuGuard() {
+  document.addEventListener("contextmenu", event => {
+    if (!event.defaultPrevented && !editable(event.target)) event.preventDefault();
+  });
 }
 
 /** Installs the guard once; `getUser` returns the signed-in user, or null on the login screen. */
