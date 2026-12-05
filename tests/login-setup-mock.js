@@ -98,6 +98,9 @@
         case "cmd_prepare_recovery_code": M.pendingCode = "N8VB-3KQZ-7MHT-2CXE"; return M.pendingCode;
         case "cmd_confirm_recovery_code": M.recoveryCode = M.pendingCode; M.pendingCode = null; return null;
         case "cmd_cancel_recovery_code": M.pendingCode = null; return null;
+        case "cmd_verify_recovery_code":
+          if (args.code.replace(/[^A-Za-z0-9]/g, "").toUpperCase() !== M.recoveryCode.replace(/-/g, "")) throw "رمز الاستعادة غير صحيح";
+          return M.base;
         case "cmd_recover_admin_password": {
           if (args.code.replace(/[^A-Za-z0-9]/g, "").toUpperCase() !== M.recoveryCode.replace(/-/g, "")) throw "رمز الاستعادة غير صحيح";
           const err = policyError(args.newPassword, M.base); if (err) throw err;

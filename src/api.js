@@ -29,6 +29,7 @@ export const api = {
   prepareRecoveryCode: ()         => invoke("cmd_prepare_recovery_code"),
   confirmRecoveryCode: ()         => invoke("cmd_confirm_recovery_code"),
   cancelRecoveryCode: ()          => invoke("cmd_cancel_recovery_code"),
+  verifyRecoveryCode: (code)      => invoke("cmd_verify_recovery_code", { code }),
   recoverAdminPassword: (code, newPassword) => invoke("cmd_recover_admin_password", { code, newPassword }),
 
   // Company config

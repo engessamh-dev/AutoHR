@@ -167,10 +167,36 @@ test("forgot password: the recovery code sets a new password and gives a new cod
   await start(page, ready);
   await page.click(".login-hit-forgot");
   await page.click("#recovery-with-code");
+  const submit = page.locator("#recovery-form [type=submit]");
+  await expect(page.locator("#recovery-new")).toBeDisabled();
+  await expect(page.locator("#recovery-confirm")).toBeDisabled();
+  await expect(submit).toBeDisabled();
+  // A wrong code keeps the password fields locked.
+  await page.fill("#recovery-code", "AAAA-BBBB-CCCC-DDDD");
+  await expect(page.locator("#recovery-code-status")).toContainText("رمز الاستعادة غير صحيح");
+  await expect(page.locator("#recovery-new")).toBeDisabled();
+  // The right code (any case or spacing) unlocks them.
   await page.fill("#recovery-code", "k7qm 2xpa 9trf h4wd");
+  await expect(page.locator("#recovery-code-status")).toContainText("الرمز صحيح");
+  await expect(page.locator("#recovery-new")).toBeEnabled();
+  await expect(page.locator("#recovery-confirm")).toBeEnabled();
+  await expect(submit).toBeDisabled();
+  await page.fill("#recovery-new", "Tigris7Bridge");
+  await expect(submit).toBeDisabled();
+  await page.fill("#recovery-confirm", "Tigris7Brid");
+  await expect(submit).toBeDisabled();
+  await page.fill("#recovery-confirm", "Tigris7Bridge");
+  await expect(submit).toBeEnabled();
+  // Changing the code locks and clears the fields again.
+  await page.fill("#recovery-code", "k7qm 2xpa 9trf h4w");
+  await expect(page.locator("#recovery-new")).toBeDisabled();
+  await expect(page.locator("#recovery-new")).toHaveValue("");
+  await expect(submit).toBeDisabled();
+  await page.fill("#recovery-code", "K7QM-2XPA-9TRF-H4WD");
+  await expect(page.locator("#recovery-new")).toBeEnabled();
   await page.fill("#recovery-new", "Tigris7Bridge");
   await page.fill("#recovery-confirm", "Tigris7Bridge");
-  await page.click("#recovery-form [type=submit]");
+  await submit.click();
   await expect(page.locator(".recovery-dialog .recovery-code")).toHaveText("P3WX-8DKR-5QHN-ZT7A");
   await page.check("#recovery-saved");
   await page.click("#recovery-finish");

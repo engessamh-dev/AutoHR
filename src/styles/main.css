@@ -1244,6 +1244,12 @@ html[data-ui-scale] #app-shell { height: calc(100vh / var(--ui-scale)); }
 .recovery-code{font:700 24px/1.4 Consolas,"Courier New",monospace;letter-spacing:2px;color:var(--ui-text-strong);margin:0;word-break:break-all}
 .recovery-code.is-small{font-size:15px;letter-spacing:1px}
 .recovery-code-input{font-family:Consolas,"Courier New",monospace;text-align:left;letter-spacing:1px}
+.recovery-code-status{font-size:12.5px;line-height:1.7;margin:6px 0 0;color:var(--ui-text-muted)}
+.recovery-code-status.is-ok{color:var(--ui-ok)}
+.recovery-code-status.is-error{color:var(--ui-danger)}
+.recovery-dialog .input-field:disabled{opacity:.5;cursor:not-allowed;background:var(--ui-sunken);border-style:dashed}
+.recovery-dialog .password-eye:disabled{opacity:.4;cursor:not-allowed}
+.recovery-dialog .password-rules.is-locked{opacity:.5}
 .recovery-overlay{position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,.66);display:flex;align-items:center;justify-content:center;padding:20px}
 .recovery-dialog{width:min(560px,100%);max-height:calc(100vh - 40px);overflow:auto;padding:20px;display:flex;flex-direction:column;gap:12px}
 .recovery-section{border-top:1px solid var(--ui-line);padding-top:12px;margin-top:4px}
