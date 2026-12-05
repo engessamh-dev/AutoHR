@@ -109,7 +109,15 @@
           return { username: M.base, recovery_code: M.recoveryCode };
         }
         case "cmd_new_unlock_challenge": return "CNS1-K7QMPX-3FA2-20261126";
-        case "cmd_unlock_admin": throw "رمز الفتح غير صحيح. انسخه كما وصلك كاملًا.";
+        case "cmd_verify_unlock_code":
+          if (args.unlockCode.replace(/[^A-Za-z0-9]/g, "").toUpperCase() !== "B".repeat(103)) throw "رمز الفتح غير صحيح. انسخه كما وصلك كاملًا.";
+          return M.base;
+        case "cmd_unlock_admin": {
+          if (args.unlockCode.replace(/[^A-Za-z0-9]/g, "").toUpperCase() !== "B".repeat(103)) throw "رمز الفتح غير صحيح. انسخه كما وصلك كاملًا.";
+          const err = policyError(args.newPassword, M.base); if (err) throw err;
+          M.users[M.base] = { password: args.newPassword, mustChange: false };
+          return M.base;
+        }
         case "cmd_list_users": return Object.keys(M.users).map((u, i) => ({ ...account(u), id: i + 1, created_at: "2026-11-26 09:30:00", trusted: true, disabled: false, last_login: null }));
         case "plugin:dialog|open": return M.pick ?? null;
         default: return cmd.startsWith("cmd_list_") ? [] : null;

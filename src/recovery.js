@@ -88,6 +88,88 @@ async function bindPasswordFields(box, { getUsername = () => "", ready = () => t
   return { problem, sync, renderRules };
 }
 
+/** The developer's unlock code: an Ed25519 signature (64 bytes) in base32 is 103 characters. */
+const UNLOCK_CODE_LENGTH = 103;
+
+/**
+ * Keeps the new-password pair locked (disabled and empty) until the backend confirms the code in
+ * `codeInput`. The check runs once the code has `length` letters/digits (any case, any separators)
+ * or on Enter; editing the code afterwards locks and clears the pair again. The submit button stays
+ * disabled until the code is confirmed and the password meets the rules and matches its confirmation.
+ */
+async function gatePasswordsOnCode(body, { codeInput, length, verify, hint, tooLong }) {
+  const status = body.querySelector("#recovery-code-status");
+  const passwords = [body.querySelector("#recovery-new"), body.querySelector("#recovery-confirm")];
+  // The code that the backend confirmed, and the account it opens; null until then.
+  let verified = null;
+  let checking = 0;
+  const normalized = () => codeInput.value.replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+  const fields = await bindPasswordFields(body, {
+    getUsername: () => verified?.username || "",
+    ready: () => Boolean(verified) && verified.code === normalized(),
+  });
+  const setStatus = (text, kind = "", html = escHtml(text)) => {
+    status.innerHTML = html;
+    status.className = `recovery-code-status${kind ? ` is-${kind}` : ""}`;
+  };
+  const markInvalid = invalid => {
+    codeInput.classList.toggle("is-invalid", invalid);
+    codeInput.setAttribute("aria-invalid", String(invalid));
+  };
+  const lockPasswords = locked => {
+    passwords.forEach(input => {
+      input.disabled = locked;
+      input.closest(".password-field")?.querySelector(".password-eye")?.toggleAttribute("disabled", locked);
+      if (locked) { input.value = ""; input.type = "password"; }
+    });
+    body.querySelector("#recovery-rules").classList.toggle("is-locked", locked);
+    fields.renderRules();
+    fields.sync();
+  };
+  const check = async () => {
+    const code = normalized();
+    if (code.length !== length || verified?.code === code) return;
+    const ticket = ++checking;
+    setStatus("جارٍ التحقق من الرمز…");
+    codeInput.setAttribute("aria-busy", "true");
+    try {
+      const username = await verify(codeInput.value.trim());
+      if (ticket !== checking || normalized() !== code) return;
+      verified = { code, username };
+      markInvalid(false);
+      setStatus("", "ok", `✓ الرمز صحيح للحساب <bdi dir="ltr">${escHtml(username)}</bdi>. اكتب كلمة المرور الجديدة.`);
+      showError(body, "");
+      lockPasswords(false);
+      passwords[0].focus();
+    } catch (err) {
+      if (ticket !== checking) return;
+      markInvalid(true);
+      setStatus(errorText(err), "error");
+    } finally {
+      if (ticket === checking) codeInput.removeAttribute("aria-busy");
+    }
+  };
+  codeInput.addEventListener("input", () => {
+    const code = normalized();
+    if (verified && verified.code !== code) {
+      // Another code: the fields lock again until it is checked.
+      verified = null;
+      lockPasswords(true);
+    }
+    checking++;
+    markInvalid(false);
+    codeInput.removeAttribute("aria-busy");
+    if (code.length === length) check();
+    else setStatus(code.length > length ? tooLong : hint, code.length > length ? "error" : "");
+  });
+  codeInput.addEventListener("keydown", event => {
+    if (event.key === "Enter" && !verified) { event.preventDefault(); check(); }
+  });
+  setStatus(hint);
+  lockPasswords(true);
+  return { fields, verified: () => Boolean(verified) && verified.code === normalized() };
+}
+
 function showError(box, message) {
   const el = box.querySelector("#recovery-error");
   el.textContent = message || "";
@@ -120,81 +202,22 @@ export async function openForgotPassword(onDone) {
     body.innerHTML = `<form id="recovery-form" class="space-y-3 recovery-section" novalidate>
       <div><label class="section-title" for="recovery-code">رمز الاستعادة</label>
         <input id="recovery-code" class="input-field recovery-code-input" dir="ltr" autocomplete="off" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX" aria-describedby="recovery-code-status" />
-        <p id="recovery-code-status" class="recovery-code-status" aria-live="polite">اكتب رمز الاستعادة كاملًا (16 حرفًا) لتفعيل حقول كلمة المرور.</p></div>
+        <p id="recovery-code-status" class="recovery-code-status" aria-live="polite"></p></div>
       ${passwordFields}
       <button type="submit" class="btn-primary px-6" disabled>تعيين كلمة المرور</button>
     </form>`;
     const codeInput = body.querySelector("#recovery-code");
-    const status = body.querySelector("#recovery-code-status");
-    const passwords = [body.querySelector("#recovery-new"), body.querySelector("#recovery-confirm")];
-    // The code that the backend confirmed, and the account it opens; null until then.
-    let verified = null;
-    let checking = 0;
-    const fields = await bindPasswordFields(body, { getUsername: () => verified?.username || "", ready: () => Boolean(verified) });
-    const setStatus = (text, kind = "", html = escHtml(text)) => {
-      status.innerHTML = html;
-      status.className = `recovery-code-status${kind ? ` is-${kind}` : ""}`;
-    };
-    const lockPasswords = locked => {
-      passwords.forEach(input => {
-        input.disabled = locked;
-        input.closest(".password-field")?.querySelector(".password-eye")?.toggleAttribute("disabled", locked);
-        if (locked) { input.value = ""; input.type = "password"; }
-      });
-      body.querySelector("#recovery-rules").classList.toggle("is-locked", locked);
-      fields.renderRules();
-      fields.sync();
-    };
-    lockPasswords(true);
-    const normalized = () => codeInput.value.replace(/[^A-Za-z0-9]/g, "").toUpperCase();
-    const verify = async () => {
-      const code = normalized();
-      if (code.length !== 16 || verified?.code === code) return;
-      const ticket = ++checking;
-      setStatus("جارٍ التحقق من الرمز…");
-      codeInput.setAttribute("aria-busy", "true");
-      try {
-        const username = await api.verifyRecoveryCode(codeInput.value.trim());
-        if (ticket !== checking || normalized() !== code) return;
-        verified = { code, username };
-        codeInput.classList.remove("is-invalid");
-        codeInput.setAttribute("aria-invalid", "false");
-        setStatus("", "ok", `✓ الرمز صحيح للحساب <bdi dir="ltr">${escHtml(username)}</bdi>. اكتب كلمة المرور الجديدة.`);
-        showError(body, "");
-        lockPasswords(false);
-        passwords[0].focus();
-      } catch (err) {
-        if (ticket !== checking) return;
-        codeInput.classList.add("is-invalid");
-        codeInput.setAttribute("aria-invalid", "true");
-        setStatus(errorText(err), "error");
-      } finally {
-        if (ticket === checking) codeInput.removeAttribute("aria-busy");
-      }
-    };
-    codeInput.addEventListener("input", () => {
-      const code = normalized();
-      if (verified && verified.code !== code) {
-        // Another code: the fields lock again until it is checked.
-        verified = null;
-        lockPasswords(true);
-      }
-      checking++;
-      codeInput.classList.remove("is-invalid");
-      codeInput.setAttribute("aria-invalid", "false");
-      codeInput.removeAttribute("aria-busy");
-      if (code.length === 16) verify();
-      else setStatus(code.length > 16 ? "الرمز أطول من المطلوب (16 حرفًا)." : "اكتب رمز الاستعادة كاملًا (16 حرفًا) لتفعيل حقول كلمة المرور.", code.length > 16 ? "error" : "");
-    });
-    codeInput.addEventListener("keydown", event => {
-      if (event.key === "Enter" && !verified) { event.preventDefault(); verify(); }
+    const gate = await gatePasswordsOnCode(body, {
+      codeInput, length: 16, verify: code => api.verifyRecoveryCode(code),
+      hint: "اكتب رمز الاستعادة كاملًا (16 حرفًا) لتفعيل حقول كلمة المرور.",
+      tooLong: "الرمز أطول من المطلوب (16 حرفًا).",
     });
     codeInput.focus();
     body.querySelector("#recovery-form").addEventListener("submit", async event => {
       event.preventDefault();
-      if (!verified || normalized() !== verified.code) return;
+      if (!gate.verified()) return;
       const code = codeInput.value.trim();
-      const message = fields.problem();
+      const message = gate.fields.problem();
       showError(body, message);
       if (message) return;
       try {
@@ -240,18 +263,23 @@ export async function openForgotPassword(onDone) {
       </details>
       <p class="text-sm leading-7">٢. الصق رمز الفتح الذي وصلك من المطوّر، ثم اكتب كلمة المرور الجديدة.</p>
       <div><label class="section-title" for="unlock-code">رمز الفتح</label>
-        <textarea id="unlock-code" class="input-field recovery-code-input" dir="ltr" rows="3" spellcheck="false" placeholder="XXXX-XXXX-…"></textarea></div>
+        <textarea id="unlock-code" class="input-field recovery-code-input" dir="ltr" rows="3" spellcheck="false" placeholder="XXXX-XXXX-…" aria-describedby="recovery-code-status"></textarea>
+        <p id="recovery-code-status" class="recovery-code-status" aria-live="polite"></p></div>
       ${passwordFields}
       <button type="submit" class="btn-primary px-6" disabled>فتح الحساب</button>
     </form>`;
     const unlockCode = body.querySelector("#unlock-code");
-    const fields = await bindPasswordFields(body, { ready: () => Boolean(unlockCode.value.trim()) });
-    unlockCode.addEventListener("input", fields.sync);
+    const gate = await gatePasswordsOnCode(body, {
+      codeInput: unlockCode, length: UNLOCK_CODE_LENGTH, verify: code => api.verifyUnlockCode(code),
+      hint: "الصق رمز الفتح كاملًا كما وصلك من المطوّر لتفعيل حقول كلمة المرور.",
+      tooLong: "الرمز أطول من المطلوب. انسخه كما وصلك كاملًا.",
+    });
     body.querySelector("#unlock-copy").addEventListener("click", () => copyText(challenge));
     body.querySelector("#unlock-form").addEventListener("submit", async event => {
       event.preventDefault();
       const code = body.querySelector("#unlock-code").value.trim();
-      const message = !code ? "الصق رمز الفتح الذي وصلك من المطوّر" : fields.problem();
+      if (!gate.verified()) return;
+      const message = gate.fields.problem();
       showError(body, message);
       if (message) return;
       try {

@@ -23,6 +23,7 @@ export const api = {
   setRolePermissions: (groups)   => invoke("cmd_set_role_permissions", { groups }),
   getRecoveryOptions: ()          => invoke("cmd_get_recovery_options"),
   newUnlockChallenge: ()          => invoke("cmd_new_unlock_challenge"),
+  verifyUnlockCode: (unlockCode) => invoke("cmd_verify_unlock_code", { unlockCode }),
   unlockAdmin: (unlockCode, newPassword) => invoke("cmd_unlock_admin", { unlockCode, newPassword }),
   getRecoveryStatus: ()           => invoke("cmd_get_recovery_status"),
   // A new code is shown first and replaces the old one only on confirm («تم»); cancel keeps the old one.

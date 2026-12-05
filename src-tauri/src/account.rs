@@ -573,9 +573,9 @@ pub fn new_unlock_challenge(conn: &Connection) -> AppResult<String> {
     Ok(challenge)
 }
 
-/// Checks the developer's unlock code against today's challenge and sets the administrator's new
-/// password. The challenge works once, on this computer and data folder, and only today.
-pub fn unlock_admin(conn: &Connection, unlock_code: &str, new_password: &str) -> AppResult<String> {
+/// The public key, today's challenge and the base administrator, refused when the unlock is
+/// locked out, not available, not requested, from another day or for another computer.
+fn unlock_target(conn: &Connection) -> AppResult<(ed25519_dalek::VerifyingKey, String, String)> {
     if let Some(message) = crate::services::lockout_message(conn, UNLOCK_LOCK_KEY) {
         return Err(AppError::Validation(message));
     }
@@ -590,20 +590,38 @@ pub fn unlock_admin(conn: &Connection, unlock_code: &str, new_password: &str) ->
     if parts[2] != machine_tag() {
         return Err(AppError::Validation("الرمز ليس لهذا الجهاز أو لهذا المجلد. اطلب رمزًا جديدًا.".into()));
     }
-    let admin = base_admin(conn);
-    validate_account_password(conn, &admin, new_password)?;
+    Ok((key, challenge, base_admin(conn)))
+}
+
+/// Checks the developer's signature on `challenge`. A wrong code counts toward the unlock lockout.
+fn check_unlock_code(conn: &Connection, key: &ed25519_dalek::VerifyingKey, challenge: &str, admin: &str, unlock_code: &str) -> AppResult<()> {
     let signature = base32_decode(unlock_code)
         .and_then(|bytes| <[u8; 64]>::try_from(bytes.as_slice()).ok())
         .map(|bytes| ed25519_dalek::Signature::from_bytes(&bytes));
-    let valid = signature.is_some_and(|sig| key.verify_strict(challenge.as_bytes(), &sig).is_ok());
-    if !valid {
-        crate::services::record_login_failure(conn, UNLOCK_LOCK_KEY);
-        crate::services::log_audit(conn, Some(&admin), "ADMIN_UNLOCK", Some("user"), None, Some(&admin), "Failure", Some("Wrong unlock code"));
-        if let Some(message) = crate::services::lockout_message(conn, UNLOCK_LOCK_KEY) {
-            return Err(AppError::Validation(message));
-        }
-        return Err(AppError::Validation("رمز الفتح غير صحيح. انسخه كما وصلك كاملًا.".into()));
+    if signature.is_some_and(|sig| key.verify_strict(challenge.as_bytes(), &sig).is_ok()) { return Ok(()); }
+    crate::services::record_login_failure(conn, UNLOCK_LOCK_KEY);
+    crate::services::log_audit(conn, Some(admin), "ADMIN_UNLOCK", Some("user"), None, Some(admin), "Failure", Some("Wrong unlock code"));
+    if let Some(message) = crate::services::lockout_message(conn, UNLOCK_LOCK_KEY) {
+        return Err(AppError::Validation(message));
     }
+    Err(AppError::Validation("رمز الفتح غير صحيح. انسخه كما وصلك كاملًا.".into()))
+}
+
+/// Developer unlock, first step: is this the developer's code for today's challenge? Returns the
+/// account it opens, so the dialog can unlock the new-password fields. Nothing changes and the
+/// challenge is not used up; `unlock_admin` checks the code again before it sets the password.
+pub fn verify_unlock_code(conn: &Connection, unlock_code: &str) -> AppResult<String> {
+    let (key, challenge, admin) = unlock_target(conn)?;
+    check_unlock_code(conn, &key, &challenge, &admin, unlock_code)?;
+    Ok(admin)
+}
+
+/// Checks the developer's unlock code against today's challenge and sets the administrator's new
+/// password. The challenge works once, on this computer and data folder, and only today.
+pub fn unlock_admin(conn: &Connection, unlock_code: &str, new_password: &str) -> AppResult<String> {
+    let (key, challenge, admin) = unlock_target(conn)?;
+    validate_account_password(conn, &admin, new_password)?;
+    check_unlock_code(conn, &key, &challenge, &admin, unlock_code)?;
     let tx = conn.unchecked_transaction()?;
     tx.execute("UPDATE users SET password=?1, must_change_password=0 WHERE username=?2", params![hash_password(new_password)?, admin])?;
     tx.execute("DELETE FROM app_settings WHERE key=?1", params![UNLOCK_CHALLENGE_KEY])?;
@@ -674,6 +692,9 @@ mod tests {
         assert!(unlock_admin(&conn, &base32_encode(&forged.to_bytes()), "Nakheel2026").is_err());
         let code = base32_encode(&developer.sign(challenge.as_bytes()).to_bytes());
         let grouped: String = code.chars().collect::<Vec<_>>().chunks(4).map(|c| c.iter().collect::<String>()).collect::<Vec<_>>().join("-");
+        assert!(verify_unlock_code(&conn, &base32_encode(&forged.to_bytes())).is_err(), "a forged code is refused when checked");
+        assert_eq!(verify_unlock_code(&conn, &grouped.to_lowercase()).unwrap(), "sysadmin");
+        assert_eq!(get_setting(&conn, UNLOCK_CHALLENGE_KEY).unwrap().as_deref(), Some(challenge.as_str()), "checking does not use the challenge up");
         assert!(unlock_admin(&conn, &grouped, "weak").is_err(), "the password policy still applies");
         assert_eq!(unlock_admin(&conn, &grouped.to_lowercase(), "Nakheel2026").unwrap(), "sysadmin");
         assert!(unlock_admin(&conn, &grouped, "Another7Pass").is_err(), "a challenge works once");

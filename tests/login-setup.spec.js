@@ -213,11 +213,30 @@ test("forgot password: the developer code is a QR, with the text only on request
   await expect(page.locator("#unlock-challenge")).toBeHidden();
   await page.click(".unlock-text summary");
   await expect(page.locator("#unlock-challenge")).toHaveText("CNS1-K7QMPX-3FA2-20261126");
+  const submit = page.locator("#unlock-form [type=submit]");
+  await expect(page.locator("#recovery-new")).toBeDisabled();
+  await expect(page.locator("#recovery-confirm")).toBeDisabled();
+  await expect(submit).toBeDisabled();
+  // A short code is not checked yet; a wrong full-length code keeps the fields locked.
   await page.fill("#unlock-code", "AAAA-BBBB");
+  await expect(page.locator("#recovery-new")).toBeDisabled();
+  const group = text => text.match(/.{1,4}/g).join("-");
+  await page.fill("#unlock-code", group("A".repeat(103)));
+  await expect(page.locator("#recovery-code-status")).toContainText("رمز الفتح غير صحيح");
+  await expect(page.locator("#recovery-new")).toBeDisabled();
+  // The developer's code (pasted in lower case) unlocks them.
+  await page.fill("#unlock-code", group("b".repeat(103)));
+  await expect(page.locator("#recovery-code-status")).toContainText("الرمز صحيح");
+  await expect(page.locator("#recovery-new")).toBeEnabled();
+  await expect(submit).toBeDisabled();
   await page.fill("#recovery-new", "Tigris7Bridge");
+  await page.fill("#recovery-confirm", "Tigris7Brid");
+  await expect(submit).toBeDisabled();
   await page.fill("#recovery-confirm", "Tigris7Bridge");
-  await page.click("#unlock-form [type=submit]");
-  await expect(page.locator("#recovery-error")).toContainText("رمز الفتح غير صحيح");
+  await expect(submit).toBeEnabled();
+  await submit.click();
+  await expect(page.locator(".recovery-dialog")).toHaveCount(0);
+  await expect(page.locator("#login-username")).toHaveValue("it.admin");
 });
 
 test("a long unit name fits inside the drawn pill", async ({ page }) => {
