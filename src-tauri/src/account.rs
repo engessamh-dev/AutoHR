@@ -432,10 +432,9 @@ pub struct RecoveryResult {
 
 const CODE_NOT_USED: &str = "لم يُستخدم رمز الاستعادة، ويبقى صالحًا لحسابه. تواصل مع الدعم الفني.";
 
-/// «نسيت كلمة المرور؟» for the base administrator: the recovery code sets a new password for
-/// the account it was made for, and only while that account is in the data, a System Admin and
-/// not stopped. A refused attempt never uses the code up and never moves it to another account.
-pub fn recover_admin_password(conn: &Connection, code: &str, new_password: &str) -> AppResult<RecoveryResult> {
+/// The stored code and the account it opens, refused when no code exists, recovery is locked out,
+/// or the bound account is missing, not a System Admin or stopped.
+fn recovery_target(conn: &Connection) -> AppResult<(String, RecoveryAccount)> {
     let Some(stored) = get_setting(conn, RECOVERY_HASH_KEY)?.filter(|v| !v.is_empty()) else {
         return Err(AppError::Validation("لم يُنشأ رمز استعادة في هذا البرنامج. تواصل مع الدعم الفني.".into()));
     };
@@ -458,16 +457,38 @@ pub fn recover_admin_password(conn: &Connection, code: &str, new_password: &str)
             account.username
         )));
     }
+    Ok((stored, account))
+}
+
+/// Checks `code` against the stored hash. A wrong code counts toward the recovery lockout.
+fn check_recovery_code(conn: &Connection, stored: &str, admin: &str, code: &str) -> AppResult<()> {
+    if verify_password(&normalize_code(code), stored)? { return Ok(()); }
+    crate::services::record_login_failure(conn, RECOVERY_LOCK_KEY);
+    crate::services::log_audit(conn, Some(admin), "RECOVER_ADMIN_PASSWORD", Some("user"), None, Some(admin), "Failure", Some("Wrong recovery code"));
+    if let Some(message) = crate::services::lockout_message(conn, RECOVERY_LOCK_KEY) {
+        return Err(AppError::Validation(message));
+    }
+    Err(AppError::Validation("رمز الاستعادة غير صحيح".into()))
+}
+
+/// «نسيت كلمة المرور؟», first step: is this the right recovery code? Returns the account name it
+/// opens, so the dialog can unlock the new-password fields. Nothing changes and the code is not
+/// used up; a wrong code counts toward the same lockout as `recover_admin_password`, which checks
+/// the code again before it sets the password.
+pub fn verify_recovery_code(conn: &Connection, code: &str) -> AppResult<String> {
+    let (stored, account) = recovery_target(conn)?;
+    check_recovery_code(conn, &stored, &account.username, code)?;
+    Ok(account.username)
+}
+
+/// «نسيت كلمة المرور؟» for the base administrator: the recovery code sets a new password for
+/// the account it was made for, and only while that account is in the data, a System Admin and
+/// not stopped. A refused attempt never uses the code up and never moves it to another account.
+pub fn recover_admin_password(conn: &Connection, code: &str, new_password: &str) -> AppResult<RecoveryResult> {
+    let (stored, account) = recovery_target(conn)?;
     let admin = account.username.clone();
     validate_account_password(conn, &admin, new_password)?;
-    if !verify_password(&normalize_code(code), &stored)? {
-        crate::services::record_login_failure(conn, RECOVERY_LOCK_KEY);
-        crate::services::log_audit(conn, Some(&admin), "RECOVER_ADMIN_PASSWORD", Some("user"), None, Some(&admin), "Failure", Some("Wrong recovery code"));
-        if let Some(message) = crate::services::lockout_message(conn, RECOVERY_LOCK_KEY) {
-            return Err(AppError::Validation(message));
-        }
-        return Err(AppError::Validation("رمز الاستعادة غير صحيح".into()));
-    }
+    check_recovery_code(conn, &stored, &admin, code)?;
     let tx = conn.unchecked_transaction()?;
     tx.execute("UPDATE users SET password=?1, must_change_password=0 WHERE id=?2", params![hash_password(new_password)?, account.id])?;
     set_setting(&tx, BASE_ADMIN_KEY, &admin)?;
@@ -552,9 +573,9 @@ pub fn new_unlock_challenge(conn: &Connection) -> AppResult<String> {
     Ok(challenge)
 }
 
-/// Checks the developer's unlock code against today's challenge and sets the administrator's new
-/// password. The challenge works once, on this computer and data folder, and only today.
-pub fn unlock_admin(conn: &Connection, unlock_code: &str, new_password: &str) -> AppResult<String> {
+/// The public key, today's challenge and the base administrator, refused when the unlock is
+/// locked out, not available, not requested, from another day or for another computer.
+fn unlock_target(conn: &Connection) -> AppResult<(ed25519_dalek::VerifyingKey, String, String)> {
     if let Some(message) = crate::services::lockout_message(conn, UNLOCK_LOCK_KEY) {
         return Err(AppError::Validation(message));
     }
@@ -569,20 +590,38 @@ pub fn unlock_admin(conn: &Connection, unlock_code: &str, new_password: &str) ->
     if parts[2] != machine_tag() {
         return Err(AppError::Validation("الرمز ليس لهذا الجهاز أو لهذا المجلد. اطلب رمزًا جديدًا.".into()));
     }
-    let admin = base_admin(conn);
-    validate_account_password(conn, &admin, new_password)?;
+    Ok((key, challenge, base_admin(conn)))
+}
+
+/// Checks the developer's signature on `challenge`. A wrong code counts toward the unlock lockout.
+fn check_unlock_code(conn: &Connection, key: &ed25519_dalek::VerifyingKey, challenge: &str, admin: &str, unlock_code: &str) -> AppResult<()> {
     let signature = base32_decode(unlock_code)
         .and_then(|bytes| <[u8; 64]>::try_from(bytes.as_slice()).ok())
         .map(|bytes| ed25519_dalek::Signature::from_bytes(&bytes));
-    let valid = signature.is_some_and(|sig| key.verify_strict(challenge.as_bytes(), &sig).is_ok());
-    if !valid {
-        crate::services::record_login_failure(conn, UNLOCK_LOCK_KEY);
-        crate::services::log_audit(conn, Some(&admin), "ADMIN_UNLOCK", Some("user"), None, Some(&admin), "Failure", Some("Wrong unlock code"));
-        if let Some(message) = crate::services::lockout_message(conn, UNLOCK_LOCK_KEY) {
-            return Err(AppError::Validation(message));
-        }
-        return Err(AppError::Validation("رمز الفتح غير صحيح. انسخه كما وصلك كاملًا.".into()));
+    if signature.is_some_and(|sig| key.verify_strict(challenge.as_bytes(), &sig).is_ok()) { return Ok(()); }
+    crate::services::record_login_failure(conn, UNLOCK_LOCK_KEY);
+    crate::services::log_audit(conn, Some(admin), "ADMIN_UNLOCK", Some("user"), None, Some(admin), "Failure", Some("Wrong unlock code"));
+    if let Some(message) = crate::services::lockout_message(conn, UNLOCK_LOCK_KEY) {
+        return Err(AppError::Validation(message));
     }
+    Err(AppError::Validation("رمز الفتح غير صحيح. انسخه كما وصلك كاملًا.".into()))
+}
+
+/// Developer unlock, first step: is this the developer's code for today's challenge? Returns the
+/// account it opens, so the dialog can unlock the new-password fields. Nothing changes and the
+/// challenge is not used up; `unlock_admin` checks the code again before it sets the password.
+pub fn verify_unlock_code(conn: &Connection, unlock_code: &str) -> AppResult<String> {
+    let (key, challenge, admin) = unlock_target(conn)?;
+    check_unlock_code(conn, &key, &challenge, &admin, unlock_code)?;
+    Ok(admin)
+}
+
+/// Checks the developer's unlock code against today's challenge and sets the administrator's new
+/// password. The challenge works once, on this computer and data folder, and only today.
+pub fn unlock_admin(conn: &Connection, unlock_code: &str, new_password: &str) -> AppResult<String> {
+    let (key, challenge, admin) = unlock_target(conn)?;
+    validate_account_password(conn, &admin, new_password)?;
+    check_unlock_code(conn, &key, &challenge, &admin, unlock_code)?;
     let tx = conn.unchecked_transaction()?;
     tx.execute("UPDATE users SET password=?1, must_change_password=0 WHERE username=?2", params![hash_password(new_password)?, admin])?;
     tx.execute("DELETE FROM app_settings WHERE key=?1", params![UNLOCK_CHALLENGE_KEY])?;
@@ -653,6 +692,9 @@ mod tests {
         assert!(unlock_admin(&conn, &base32_encode(&forged.to_bytes()), "Nakheel2026").is_err());
         let code = base32_encode(&developer.sign(challenge.as_bytes()).to_bytes());
         let grouped: String = code.chars().collect::<Vec<_>>().chunks(4).map(|c| c.iter().collect::<String>()).collect::<Vec<_>>().join("-");
+        assert!(verify_unlock_code(&conn, &base32_encode(&forged.to_bytes())).is_err(), "a forged code is refused when checked");
+        assert_eq!(verify_unlock_code(&conn, &grouped.to_lowercase()).unwrap(), "sysadmin");
+        assert_eq!(get_setting(&conn, UNLOCK_CHALLENGE_KEY).unwrap().as_deref(), Some(challenge.as_str()), "checking does not use the challenge up");
         assert!(unlock_admin(&conn, &grouped, "weak").is_err(), "the password policy still applies");
         assert_eq!(unlock_admin(&conn, &grouped.to_lowercase(), "Nakheel2026").unwrap(), "sysadmin");
         assert!(unlock_admin(&conn, &grouped, "Another7Pass").is_err(), "a challenge works once");
@@ -733,5 +775,22 @@ mod tests {
         let stored = get_setting(&conn, RECOVERY_HASH_KEY).unwrap().unwrap();
         assert!(verify_password(&normalize_code(&shown), &stored).unwrap());
         assert!(!verify_password(&normalize_code(&old), &stored).unwrap());
+    }
+
+    #[test]
+    fn verifying_the_recovery_code_changes_nothing_and_counts_wrong_codes() {
+        let conn = recovery_db();
+        let code = regenerate_recovery_code(&conn, "sysadmin").unwrap();
+        let hash = get_setting(&conn, RECOVERY_HASH_KEY).unwrap();
+        let password = || conn.query_row("SELECT password FROM users WHERE username='sysadmin'", [], |r| r.get::<_, String>(0)).unwrap();
+        let before = password();
+
+        assert_eq!(verify_recovery_code(&conn, &code.to_lowercase().replace('-', " ")).unwrap(), "sysadmin");
+        assert_eq!(get_setting(&conn, RECOVERY_HASH_KEY).unwrap(), hash, "checking does not use the code up");
+        assert_eq!(password(), before);
+        assert!(verify_recovery_code(&conn, "AAAA-BBBB-CCCC-DDDD").unwrap_err().to_string().contains("غير صحيح"));
+
+        for _ in 0..10 { let _ = verify_recovery_code(&conn, "AAAA-BBBB-CCCC-DDDD"); }
+        assert!(verify_recovery_code(&conn, &code).is_err(), "the lockout covers checking too");
     }
 }

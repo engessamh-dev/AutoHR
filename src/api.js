@@ -23,12 +23,14 @@ export const api = {
   setRolePermissions: (groups)   => invoke("cmd_set_role_permissions", { groups }),
   getRecoveryOptions: ()          => invoke("cmd_get_recovery_options"),
   newUnlockChallenge: ()          => invoke("cmd_new_unlock_challenge"),
+  verifyUnlockCode: (unlockCode) => invoke("cmd_verify_unlock_code", { unlockCode }),
   unlockAdmin: (unlockCode, newPassword) => invoke("cmd_unlock_admin", { unlockCode, newPassword }),
   getRecoveryStatus: ()           => invoke("cmd_get_recovery_status"),
   // A new code is shown first and replaces the old one only on confirm («تم»); cancel keeps the old one.
   prepareRecoveryCode: ()         => invoke("cmd_prepare_recovery_code"),
   confirmRecoveryCode: ()         => invoke("cmd_confirm_recovery_code"),
   cancelRecoveryCode: ()          => invoke("cmd_cancel_recovery_code"),
+  verifyRecoveryCode: (code)      => invoke("cmd_verify_recovery_code", { code }),
   recoverAdminPassword: (code, newPassword) => invoke("cmd_recover_admin_password", { code, newPassword }),
 
   // Company config
